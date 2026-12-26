@@ -1,0 +1,136 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sons of Sparta tracker</title><style>
+:root{color-scheme:dark;--bg:#15161c;--card:#20222b;--ink:#ece7df;--dim:#a8a299;--line:#383b47;--s0:#8b8f9c;--s1:#5fd068;--s2:#f4c842;--s3:#f0655a}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:grid;grid-template-columns:minmax(0,1fr) 410px;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",sans-serif;overflow:hidden}
+#view{position:relative;min-width:0;min-height:0}#c{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;outline-offset:-3px}#c.drag{cursor:grabbing}#c.point{cursor:pointer}
+#key{position:absolute;left:12px;bottom:12px;background:#15161ce6;padding:6px 10px;border-radius:6px;pointer-events:none;display:flex;gap:4px 14px;flex-wrap:wrap;max-width:calc(100% - 230px)}
+#zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}#tip,#news{position:absolute;pointer-events:none;background:#15161cf2;border:1px solid var(--line);border-radius:6px;padding:5px 9px;max-width:320px;z-index:2}#news{left:12px;top:12px}
+i.s{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;flex:none}i.s0{border:2px solid var(--s0)}i.s1{background:var(--s1)}i.s2{background:var(--s2)}i.s3{background:var(--s3)}
+aside{background:var(--card);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}header{padding:12px 16px 0}h1{font-size:18px;margin:0}h2{font-size:14px;margin:18px 0 6px;color:var(--dim);font-weight:600}
+button,input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px}button{cursor:pointer}button:hover{border-color:var(--dim)}input[type=search],select{width:100%}
+#tabs{display:flex;gap:4px;margin-top:10px;border-bottom:1px solid var(--line)}#tabs button{border:0;background:none;border-radius:0;border-bottom:3px solid transparent;color:var(--dim);padding:6px 10px}#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--s1)}
+main{overflow-y:auto;padding:12px 16px 40px;flex:1;min-height:0}small{color:var(--dim);display:block;overflow-wrap:anywhere}
+#filter{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}#filter button{display:flex;align-items:center;text-align:left}#filter button b{margin-left:auto;font-weight:600}#filter button[aria-pressed=false]{opacity:.45}
+details{border-top:1px solid var(--line)}summary{cursor:pointer;padding:7px 0;display:flex;gap:8px;align-items:center}summary::before{content:"\25B8";color:var(--dim)}details[open]>summary::before{content:"\25BE"}summary b{font-weight:600}summary span{margin-left:auto;color:var(--dim);white-space:nowrap}summary span em{font-style:normal;color:var(--s1)}
+.area{margin:0 0 8px 16px}.area>small{margin:4px 0 1px}.p{display:flex;align-items:center;width:100%;text-align:left;border:0;background:none;padding:3px 6px;border-radius:5px}.p:hover,.p.on{background:var(--bg)}.p.d{color:var(--dim)}
+#info{border-bottom:1px solid var(--line);padding:12px 16px;background:#1a1c24;max-height:45%;overflow-y:auto;flex:none}#info h3{margin:0 24px 2px 0;font-size:16px}#info p{margin:7px 0 0}#info ul{margin:4px 0 0;padding-left:20px}#shut{float:right;border:0;background:none;padding:0 4px;font-size:18px}
+table{width:100%;border-collapse:collapse}td{padding:3px 0;border-top:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:10px}tr.full td{color:var(--s1)}tr.no td{color:var(--dim)}
+#gone{background:#5b2320;padding:8px 16px}ul{padding-left:20px;margin:6px 0}li{margin:3px 0}label{display:flex;gap:6px;align-items:center;cursor:pointer;margin-top:8px}
+@media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:50% 50%}aside{border-left:0;border-top:1px solid var(--line)}#key{display:none}}
+</style>
+<div id="view"><canvas id="c" tabindex="0" aria-label="Map of the game"></canvas><div id="tip" hidden></div><div id="news" hidden></div>
+<div id="key"><span><i class="s s1"></i>You can get it now</span><span><i class="s s2"></i>You can enter the area, but something is missing</span><span><i class="s s3"></i>You can't get there yet</span><span><i class="s s0"></i>Done</span></div>
+<div id="zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="all">Whole map</button></div></div>
+<aside><div id="gone" hidden>The tracker stopped. Start it again with play.cmd or tracker.cmd, then reload this page.</div>
+<header><h1 id="sum">Loading...</h1><small id="seed"></small><div id="tabs" role="tablist"><button role="tab" data-t="places" aria-selected="true">Places</button><button role="tab" data-t="items" aria-selected="false">Items</button><button role="tab" data-t="about" aria-selected="false">What is shuffled</button></div></header>
+<div id="info" hidden></div>
+<main id="places"><input type="search" id="q" placeholder="Search a place, area or campsite" aria-label="Search"><div id="filter"></div><select id="kind" aria-label="Kind of place"><option value="">Every kind of place</option></select><div id="list"></div></main>
+<main id="items" hidden><label style="margin:0"><input type="checkbox" id="miss"> Only what is still missing</label><div id="things"></div></main>
+<main id="about" hidden><div id="kinds"></div>
+<h2>Never shuffled</h2><ul><li>Skills, and the levels of gear and charms</li><li>What enemies drop, and orbs from pots and other breakables</li><li>Rewards of feats, archives and the Lexicon</li><li>The key of the Granary's silos, and the things of side quests</li><li>The other drops of bosses</li><li>Campsites, and mini bosses (they give nothing in the game itself)</li><li>The Belt of Tyche and the griffin: you have them from the start</li></ul>
+<h2>Left as they are, optional for later</h2><ul><li>Crystal shards of the red monoliths (30)</li><li>Collectibles for the Kerkopes (23)</li><li>Ailouros idols (9)</li><li>The Sculptor's Inspiration</li></ul>
+<h2>Good to know</h2><ul><li>Prices stay with the shop slot, not with the thing sold. No orb gate or map globe costs more than 500 orbs; the Flint Rock costs 500, 1000 and 1500.</li><li>The four Enchanted Tiles open the hidden chamber in Fylaki's room, once Fylaki is dead.</li><li>The four graveyards only wake up after Fylaki, the three cultist camps after Ipotane.</li><li>A few chests that the game never shows, or that we could not identify, keep their own reward and are not on this page.</li><li>The colours come from the logic the seed was made with. A trick it doesn't know can get you to a place that isn't green.</li><li>A thing counts here as soon as you get it. If you load an older save, the page goes back with you.</li></ul></main></aside>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),COL=["#8b8f9c","#5fd068","#f4c842","#f0655a"],SAY=["Done","You can get it now","You can enter the area, but something is missing","You can't get there yet"],SHORT=["Done","Now","Something missing","Can't get there"],ORDER=[1,2,3,0],RANK=[3,0,1,2];
+let D,S=null,version=0,show=[true,true,true,true],marks=[],byId=new Map(),sel=null,found=null;
+const c=$("c"),g=c.getContext("2d"),F='"Segoe UI",sans-serif';let X=0,Y=0,Z=4,W=0,H=0,queued=false;
+const st=m=>S.status[m.i];
+// Pictures of the rooms, as in research/tools/map_page.html: three sizes, at most 60 million pixels of the two large ones are kept
+const pics=new Map();let loading=0,held=0,used=0;const KEEP=60e6;
+function pic(name){let p=pics.get(name);if(p){p.used=++used;return p.i}if(loading>=8)return null;p={i:null,used:++used,size:0};pics.set(name,p);loading++;const i=new Image(),end=()=>{loading--;stale=true;draw()};
+ i.onload=()=>createImageBitmap(i).then(q=>{p.i=q;if(name.split(".").length>2){p.size=q.width*q.height;held+=p.size;if(held>KEEP)for(const [k,o] of [...pics].filter(e=>e[1].size&&e[1].used<used-400).sort((x,y)=>x[1].used-y[1].used)){if(held<KEEP*.8)break;held-=o.size;o.i?.close();pics.delete(k)}}end()},end);i.onerror=end;i.src="map/"+encodeURIComponent(name)+".webp";return null}
+const sx=x=>(x-X)*Z+W/2,sy=y=>(Y-y)*Z+H/2,wx=p=>(p-W/2)/Z+X,wy=p=>Y-(p-H/2)/Z;
+// The rooms are drawn on a larger sheet that is only moved while dragging, and drawn again when needed
+const back=document.createElement("canvas"),bg=back.getContext("2d",{alpha:false});let BX=0,BY=0,BZ=0,BW=0,BH=0,stale=true,cost=0,wait=0,last=0;
+function sheet(r){const t=performance.now();BX=X;BY=Y;BZ=Z;BW=Math.ceil(W*1.4);BH=Math.ceil(H*1.4);const pw=Math.round(BW*r),ph=Math.round(BH*r);if(back.width!==pw||back.height!==ph){back.width=pw;back.height=ph}
+ bg.setTransform(r,0,0,r,0,0);bg.fillStyle="#15161c";bg.fillRect(0,0,BW,BH);const px=x=>(x-BX)*BZ+BW/2,py=y=>(BY-y)*BZ+BH/2,set=Z*r>21?"cuts":Z*r>8?"mid":"";
+ const box=(x,y,w,h)=>{const a=Math.round(px(x)),b=Math.round(py(y)),e=Math.round(px(x+w)),f=Math.round(py(y-h));return e<0||f<0||a>BW||b>BH?null:[a,b,e-a,f-b]};
+ for(const a of D.drawn)for(const p of a.live){const b=box(p.x+p.dx,p.y+p.dy,p.w,p.h);if(!b)continue;const cuts=set?p[set].map(q=>[box(q[1]+p.dx,q[2]+p.dy,q[3],q[4]),q[0]]).filter(q=>q[0]).map(q=>[q[0],pic(q[1])]):[];
+  if(!set||cuts.some(q=>!q[1])){const i=pic(p.small);if(i)bg.drawImage(i,...b)}for(const [q,i] of cuts)if(i)bg.drawImage(i,...q)}
+ bg.beginPath();for(const a of D.areas)for(const q of a.rooms)if(q[1]){q.at.forEach((p,n)=>bg[n?"lineTo":"moveTo"](px(p[0]),py(p[1])));bg.closePath()}bg.lineWidth=1;bg.strokeStyle="#ffffff38";bg.stroke();
+ if(BZ>1.2){bg.setLineDash([6,5]);bg.beginPath();for(const l of D.links)if(Math.hypot(l[0]-l[2],l[1]-l[3])<42){bg.moveTo(px(l[0]),py(l[1]));bg.lineTo(px(l[2]),py(l[3]))}bg.lineWidth=2;bg.strokeStyle="#5fc4ffb0";bg.stroke();bg.setLineDash([])}
+ stale=false;last=performance.now();cost=last-t}
+// Pins: a badge with the game's icon. Green is filled and grey has a tick, so they differ in more than colour
+const art=new Image(),SIZE=64,looks=new Map();
+function look(icon,s){const key=icon+s;let l=looks.get(key);if(l)return l;l=document.createElement("canvas");l.width=l.height=SIZE;const q=l.getContext("2d"),n=D.icons[1].indexOf(icon);
+ if(n>=0&&art.complete){q.drawImage(art,n*64,0,64,64,13,13,38,38);q.globalCompositeOperation="source-in";q.fillStyle=s===1?"#10240f":COL[s];q.fillRect(0,0,SIZE,SIZE);q.globalCompositeOperation="destination-over"}
+ q.beginPath();q.arc(32,32,27,0,7);q.fillStyle=s===1?COL[1]:"#15161cf0";q.fill();q.globalCompositeOperation="source-over";q.lineWidth=5;q.strokeStyle=s===1?"#fff":COL[s];q.stroke();
+ if(!s){q.beginPath();q.moveTo(38,48);q.lineTo(46,56);q.lineTo(60,38);q.lineWidth=7;q.strokeStyle="#15161c";q.stroke();q.lineWidth=4;q.strokeStyle="#dfe3ee";q.stroke()}looks.set(key,l);return l}
+let vis=[],pins=[],pinZ=0,names=[];const wide=()=>Z<2.2?13:Z<6?19:Z<14?24:30,lift=()=>Z>14?wide()*.75:0;
+function group(){pinZ=Z;pins=[];const d=wide()*.8/Z,grid=new Map(),free=Z>30;for(const m of vis){const gx=Math.floor(m.x/d),gy=Math.floor(m.y/d);let near=null;if(!free)for(let i=-1;i<2&&!near;i++)for(let j=-1;j<2&&!near;j++)for(const p of grid.get((gx+i)*1e5+gy+j)||[])if(Math.abs(p.m.x-m.x)<d&&Math.abs(p.m.y-m.y)<d){near=p;break}
+  if(near){near.more.push(m);continue}const p={m,more:[]},k=gx*1e5+gy;pins.push(p);const l=grid.get(k);l?l.push(p):grid.set(k,[p])}
+ // names of the areas: on the top edge of their largest room, where they cover the fewest pins
+ names=[];if(Z<=1.6)return;const w=wide()/2,up=lift(),cells=new Map();for(const p of pins){const x=p.m.x*Z,y=-p.m.y*Z-up,k=Math.floor(x/60)*1e5+Math.floor(y/60);cells.has(k)?cells.get(k).push([x,y]):cells.set(k,[[x,y]])}
+ for(const a of D.areas)for(const p of a.live){const own=!p.inner||a.live.length===1&&!p.name;if(p.n&&!p.inner||p.w*Z<46)continue;const t=own?a.say:p.name||a.say+", inside",half=t.length*(Z>5?3.7:3)+2,side=Math.max(0,p.lw*Z/2-half-4);let best=null,least=1e9;
+  for(const dy of [11,-9,27,43,-25,p.lh*Z+13])for(const f of [0,-.5,.5,-1,1]){const x=p.lx*Z+f*side,y=-p.ly*Z+dy;let n=Math.abs(f)*.1+(dy===11?0:.4);for(let i=Math.floor((x-half-w)/60);i<=Math.floor((x+half+w)/60);i++)for(let j=Math.floor((y-8-w)/60);j<=Math.floor((y+8+w)/60);j++)for(const q of cells.get(i*1e5+j)||[])if(Math.abs(q[0]-x)<half+w&&Math.abs(q[1]-y)<7+w)n++;if(n<least){least=n;best=[t,x/Z,-(y+4)/Z,own]}}
+  names.push(best)}}
+function draw(){if(!queued&&S){queued=true;requestAnimationFrame(paint)}}
+function text(t,x,y,font,color="#fff"){g.font=font;g.lineWidth=3.5;g.strokeStyle="#000d";g.strokeText(t,x,y);g.fillStyle=color;g.fillText(t,x,y)}
+function paint(){queued=false;const r=Math.min(devicePixelRatio||1,2);W=c.clientWidth;H=c.clientHeight;if(!W||!H)return;if(c.width!==Math.round(W*r)||c.height!==Math.round(H*r)){c.width=Math.round(W*r);c.height=Math.round(H*r);stale=true}
+ const now=performance.now(),k=Z/BZ,out=!BZ||Math.abs(X-BX)*Z>BW*k/2-W/2+1||Math.abs(Y-BY)*Z>BH*k/2-H/2+1;
+ if(!BZ||k===1&&(out||stale&&now-last>90)||k!==1&&(cost<7||now-last>220))sheet(r);else if(stale||k!==1){clearTimeout(wait);wait=setTimeout(()=>{last=0;draw()},100)}
+ g.setTransform(r,0,0,r,0,0);g.fillStyle="#15161c";g.fillRect(0,0,W,H);const q=Z/BZ;g.drawImage(back,sx(BX)-BW*q/2,sy(BY)-BH*q/2,BW*q,BH*q);g.textAlign="center";g.lineJoin="round";
+ if(pinZ!==Z)group();const w=wide(),up=lift(),labels=[];
+ const pin=(p,big)=>{const m=p.m,s=st(m),x=sx(m.x),y0=sy(m.y),y=y0-up;if(x<-40||y<-40||x>W+40||y0>H+60)return;const v=(big?w*1.35:w)*(s||big?1:.8);if(up){g.beginPath();g.moveTo(x-5,y+v/2-3);g.lineTo(x+5,y+v/2-3);g.lineTo(x,y0+1);g.fillStyle=COL[s];g.fill()}
+  if(big){g.beginPath();g.arc(x,y,v/2+3,0,7);g.fillStyle="#fff";g.fill()}g.drawImage(look(m.g,s),x-v/2,y-v/2,v,v);const n=p.more.filter(o=>st(o)).length;if(n&&Z>=2.2)text("+"+n,x+v/2,y-v/2+5,`700 11px ${F}`);if(big||Z>22)labels.push([m.t,x,y-v/2-5])};
+ for(let i=pins.length-1;i>=0;i--)if(pins[i].m!==sel)pin(pins[i]);if(sel)pin({m:sel,more:[]},true);
+ const taken=[],clear=(t,x,y)=>{const h=t.length*3.4+4;if(taken.some(o=>Math.abs(o[0]-x)<o[2]+h&&Math.abs(o[1]-y)<14))return false;taken.push([x,y,h]);return true};for(const [t,x,y] of labels.reverse())if(clear(t,x,y))text(t,x,y,`12px ${F}`);
+ if(Z>1.6){for(const [t,x0,y0,own] of names){const x=sx(x0),y=sy(y0);if(x>-90&&x<W+90&&y>0&&y<H+20&&clear(t,x,y))text(t,x,y,`600 ${Z>5?14:11}px ${F}`,own?"#ffffffd0":"#9fdcffd0")}}
+ else for(const [z,b] of zones){const x=sx((b[0]+b[2])/2),y=sy((b[1]+b[3])/2),n=per.get(z);if(!clear(z,x,y))continue;text(z,x,y,`700 14px ${F}`);if(n&&clear(z,x,y+15))text(n[1]?`${n[1]} now, ${n[1]+n[2]+n[3]} left`:n[2]+n[3]?`${n[2]+n[3]} left`:"all done",x,y+15,`600 12px ${F}`,n[1]?COL[1]:"#d5d8e0")}}
+const zones=new Map(),per=new Map();
+function fit(b){W=c.clientWidth;H=c.clientHeight;X=(b[0]+b[2])/2;Y=(b[1]+b[3])/2;Z=Math.min(W/(b[2]-b[0]),H/(b[3]-b[1]))*.95;draw()}
+function zoom(f,px=W/2,py=H/2){const x=wx(px),y=wy(py);Z=Math.max(.2,Math.min(110,Z*f));X=x-(px-W/2)/Z;Y=y+(py-H/2)/Z;draw()}
+function under(px,py){let best=null,d=wide()*.62,up=lift();for(const p of pins){const e=Math.hypot(sx(p.m.x)-px,sy(p.m.y)-up-py);if(e<d){d=e;best=p}}return best}
+const all=b=>b.reduce((b,q)=>[Math.min(b[0],q[0]),Math.min(b[1],q[1]),Math.max(b[2],q[2]),Math.max(b[3],q[3])]),MAIN=()=>all([...zones.values()]);
+// The panel
+const where=m=>{const a=D.areas[m.a];return `${a.z}, ${a.say}${a.camp?" (campsite "+a.camp+")":""}`};
+function pick(m,move){sel=m;if(m&&move){X=m.x;Y=m.y;Z=Math.max(Z,24)}info();for(const e of document.querySelectorAll(".p.on"))e.classList.remove("on");if(m)document.querySelector(`.p[data-i="${CSS.escape(m.i)}"]`)?.classList.add("on");draw()}
+async function info(){const e=$("info"),m=sel;e.hidden=!m;if(!m)return;const s=st(m);let h=`<button id="shut" aria-label="Close">×</button><h3>${esc(m.t)}</h3><small>${esc(m.k===m.t?"":m.k+", ")}${esc(where(m))}</small><p><i class="s s${s}"></i>${SAY[s]}</p>`;
+ if(!s)h+=`<p>It gave: <b>${esc(S.holds[m.i])}</b></p>`;else if(m.n)h+=`<small>In the normal game: ${esc(m.n)}</small>`;if(s>1)h+=`<div id="way"><p>Working out what is missing...</p></div>`;e.innerHTML=h;$("shut").onclick=()=>pick(null);if(s<2)return;
+ const v=version;let w;try{w=await(await fetch("/way?place="+encodeURIComponent(m.i))).json()}catch{return}if(sel!==m||version!==v||!$("way"))return;
+ const sets=w.sets.map(l=>w.bars?l.filter(x=>!x.startsWith("Iron Bar")):l).filter(l=>l.length);let t=w.bars?`<p>To count on this slot you need ${w.bars} Iron Bar${w.bars>1?"s":""} to spare. You have ${S.bars}.</p>`:"";
+ if(sets.length)t+=sets.map((l,n)=>`<p>${n?"Or this would do it:":sets.length>1?"One way: you still need":"You still need"}</p><ul>${l.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`).join("")+(sets.length>1?"<small>There may be other ways.</small>":"");else if(!t)t="<p>Nothing in this seed opens it. That should not happen: please report it.</p>";$("way").innerHTML=t}
+const open=new Set();
+function list(){const q=$("q").value.trim().toLowerCase().split(/\s+/).filter(Boolean),k=$("kind").value,f=marks.filter(m=>(!k||m.k===k)&&q.every(w=>m.find.includes(w))),n=[0,0,0,0];for(const m of f)n[st(m)]++;found=q.length||k?new Set(f):null;
+ $("filter").innerHTML=ORDER.map(s=>`<button data-s="${s}" aria-pressed="${show[s]}"><i class="s s${s}"></i>${SHORT[s]}<b>${n[s]}</b></button>`).join("");for(const b of $("filter").children)b.onclick=()=>{show[b.dataset.s]=!show[b.dataset.s];list()};
+ const tree=new Map();for(const m of f){if(!show[st(m)])continue;const z=D.areas[m.a].z;if(!tree.has(z))tree.set(z,new Map());const t=tree.get(z);t.has(m.a)?t.get(m.a).push(m):t.set(m.a,[m])}
+ $("list").innerHTML=[...tree].sort((a,b)=>a[0].localeCompare(b[0])).map(([z,t])=>{const every=f.filter(m=>D.areas[m.a].z===z),now=every.filter(m=>st(m)===1).length,done=every.filter(m=>!st(m)).length;return `<details data-z="${esc(z)}"${open.has(z)||q.length?" open":""}><summary><b>${esc(z)}</b><span>${now?`<em>${now} now</em>, `:""}${done} of ${every.length}</span></summary><div class="area">${[...t].sort((a,b)=>D.areas[a[0]].say.localeCompare(D.areas[b[0]].say,"en",{numeric:true})).map(([a,l])=>`<small>${esc(D.areas[a].say)}${D.areas[a].camp?", campsite "+esc(D.areas[a].camp):""}</small>`+l.sort((x,y)=>RANK[st(x)]-RANK[st(y)]).map(m=>`<button class="p${st(m)?"":" d"}${m===sel?" on":""}" data-i="${esc(m.i)}"><i class="s s${st(m)}"></i><span>${esc(m.t)}${st(m)?"":`<small>${esc(S.holds[m.i])}</small>`}</span></button>`).join("")).join("")}</div></details>`}).join("")||"<p>Nothing here with these filters.</p>";
+ for(const d of $("list").querySelectorAll("details"))d.ontoggle=()=>d.open?open.add(d.dataset.z):open.delete(d.dataset.z);
+ vis=f.filter(m=>show[st(m)]).sort((a,b)=>RANK[st(a)]-RANK[st(b)]);pinZ=0;draw()}
+$("list").onclick=e=>{const b=e.target.closest(".p");if(b)pick(byId.get(b.dataset.i),true)};
+function items(){const only=$("miss").checked;$("things").innerHTML=[["way","Opens places, or pays for them"],["tool","Upgrades"],["gear","Gear and charms"],["stuff","Materials and orbs"]].map(([k,t])=>{const l=S.things.filter(r=>r[3]===k),r=l.filter(r=>!only||r[1]<r[2]);return `<h2>${t}: ${l.reduce((n,r)=>n+(r[1]>=r[2]),0)} of ${l.length} complete</h2><table>${r.map(([n,a,b])=>`<tr class="${a>=b?"full":a?"":"no"}"><td>${esc(n)}</td><td>${a.toLocaleString("en")} / ${b.toLocaleString("en")}</td></tr>`).join("")}</table>`}).join("")}
+function about(){const k=new Map();for(const m of marks){const n=k.get(m.k)||[0,0];n[1]++;if(!st(m))n[0]++;k.set(m.k,n)}$("kinds").innerHTML=`<p>Everything on this page is shuffled together: any of these places can hold any of the things on the Items tab.</p><h2>Shuffled places</h2><table>${[...k].sort((a,b)=>b[1][1]-a[1][1]).map(([t,n])=>`<tr class="${n[0]===n[1]?"full":""}"><td>${esc(t)}</td><td>${n[0]} / ${n[1]}</td></tr>`).join("")}<tr><td><b>All</b></td><td>${marks.filter(m=>!st(m)).length} / ${marks.length}</td></tr></table>`}
+function fresh(old){marks=D.marks.filter(m=>m.i in S.status);const n=[0,0,0,0];per.clear();for(const m of marks){const s=st(m),z=D.areas[m.a].z;n[s]++;if(!per.has(z))per.set(z,[0,0,0,0]);per.get(z)[s]++}
+ $("sum").textContent=S.seed?`${n[0]} of ${marks.length} done, ${n[1]} you can get now`:"No seed yet";$("seed").textContent=S.seed?`Seed ${S.seed}${S.playing?"":". The game is not running with this seed: showing your last save"}`:"Start a randomizer run with play.cmd";
+ const kind=$("kind"),was=kind.value;kind.length=1;for(const k of [...new Set(marks.map(m=>m.k))].sort())kind.add(new Option(k,k));kind.value=was;
+ if(old&&old.seed===S.seed){const got=marks.filter(m=>!st(m)&&old.status[m.i]),now=marks.filter(m=>st(m)===1&&old.status[m.i]>1).length;if(got.length&&got.length<6){$("news").innerHTML=got.map(m=>`<div>${esc(m.t)}: <b>${esc(S.holds[m.i])}</b></div>`).join("")+(now?`<div style="color:${COL[1]}">${now} new place${now>1?"s":""} within reach</div>`:"");$("news").hidden=false;clearTimeout(fresh.t);fresh.t=setTimeout(()=>$("news").hidden=true,15000)}}
+ if(sel&&!byId.has(sel.i)||sel&&!(sel.i in S.status))sel=null;list();items();about();info()}
+let lost=0;async function poll(){try{const a=await(await fetch("/state?v="+version)).json();lost=0;if(a.status){const old=S;S=a;version=a.v;fresh(old)}}catch(e){lost++;if(!(e instanceof TypeError))console.error(e)}$("gone").hidden=lost<3;setTimeout(poll,2000)}
+for(const b of $("tabs").children)b.onclick=()=>{for(const o of $("tabs").children){o.setAttribute("aria-selected",o===b);$(o.dataset.t).hidden=o!==b}};
+$("q").oninput=list;$("kind").onchange=list;$("miss").onchange=items;$("in").onclick=()=>zoom(1.5);$("out").onclick=()=>zoom(1/1.5);$("all").onclick=()=>fit(MAIN());
+addEventListener("pagehide",()=>fetch("/bye",{keepalive:true}).catch(()=>{}));
+const hold=new Map();let moved=0;
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);$("tip").hidden=true;hold.set(e.pointerId,[e.offsetX,e.offsetY]);moved=0};
+c.onpointermove=e=>{const p=hold.get(e.pointerId);if(!p){const u=under(e.offsetX,e.offsetY),t=$("tip");c.classList.toggle("point",!!u);t.hidden=!u;if(u){const row=m=>`<div><i class="s s${st(m)}"></i>${esc(m.t)}${st(m)?"":`<small>${esc(S.holds[m.i])}</small>`}</div>`;t.innerHTML=row(u.m)+u.more.slice(0,7).map(row).join("")+(u.more.length>7?`<small>and ${u.more.length-7} more: zoom in</small>`:"");t.style.left=Math.min(e.offsetX+16,W-Math.min(320,t.offsetWidth)-6)+"px";t.style.top=Math.min(e.offsetY+16,H-t.offsetHeight-6)+"px"}return}
+ const o=[...hold.entries()].find(q=>q[0]!==e.pointerId)?.[1];if(o){const a=Math.hypot(p[0]-o[0],p[1]-o[1]),b=Math.hypot(e.offsetX-o[0],e.offsetY-o[1]);if(a>5)zoom(b/a,(o[0]+e.offsetX)/2,(o[1]+e.offsetY)/2)}else{X-=(e.offsetX-p[0])/Z;Y+=(e.offsetY-p[1])/Z}
+ moved+=Math.abs(e.offsetX-p[0])+Math.abs(e.offsetY-p[1]);hold.set(e.pointerId,[e.offsetX,e.offsetY]);if(moved>5)c.classList.add("drag");draw()};
+c.onpointerup=c.onpointercancel=e=>{const was=hold.delete(e.pointerId);c.classList.remove("drag");if(was&&moved<6&&e.type==="pointerup"){const u=under(e.offsetX,e.offsetY);if(u&&u.more.length&&Z<30&&(u.m===sel||Z<6))zoom(2.5,e.offsetX,e.offsetY);else pick(u?u.m:null)}};
+c.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0014),e.offsetX,e.offsetY)},{passive:false});
+c.onkeydown=e=>{const s=60/Z,k={ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]}[e.key];if(k){X+=k[0];Y+=k[1];draw();e.preventDefault()}else if(e.key==="+")zoom(1.3);else if(e.key==="-")zoom(1/1.3)};
+c.onpointerleave=()=>{$("tip").hidden=true};
+fetch("/data").then(r=>r.json()).then(async d=>{D=d;D.drawn=[...D.areas].sort((a,b)=>(b.under||0)-(a.under||0));for(const [n,a] of D.areas.entries()){a.id=n;a.rooms=a.rooms.filter(r=>!a.parts[r[3]].lost);for(const r of a.rooms){const p=a.parts[r[3]];r.at=r[2].map(q=>[q[0]+p.dx,q[1]+p.dy])}a.parts.forEach((p,i)=>p.n=i);a.live=a.parts.filter(p=>!p.lost);
+  for(const p of a.live){let big=0;p.lx=p.x+p.dx+p.w/2;p.ly=p.y+p.dy;p.lw=p.w;p.lh=p.h;for(const r of a.rooms)if(r[3]===p.n){const xs=r.at.map(q=>q[0]),ys=r.at.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);if(w*h>big+.1){big=w*h;p.lx=Math.min(...xs)+w/2;p.ly=Math.max(...ys);p.lw=w;p.lh=h}}if(!p.inner){const b=zones.get(a.z),q=[p.x,p.y-p.h,p.x+p.w,p.y];zones.set(a.z,b?all([b,q]):q)}}}
+ for(const a of D.areas)if(!zones.has(a.z)&&a.live.length){const p=a.live[0];zones.set(a.z,[p.x+p.dx,p.y+p.dy-p.h,p.x+p.dx+p.w,p.y+p.dy])}
+ for(const m of D.marks){byId.set(m.i,m);m.find=[m.t,m.k,m.i,where(m)].join(" ").toLowerCase()}
+ art.onload=()=>{looks.clear();draw()};art.src=D.icons[0];await poll();fit(MAIN());new ResizeObserver(draw).observe(c);const h=new URLSearchParams(location.hash.slice(1));if(h.has("q")){$("q").value=h.get("q");list()}if(h.has("place"))pick(byId.get(h.get("place")),true);if(h.has("tab"))document.querySelector(`[data-t=${h.get("tab")}]`).click()});
+</script>
+<style>#help{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:50;display:flex;gap:8px;align-items:center;font:13px system-ui;color:var(--dim)}#help button,#note button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}#help span:not(:empty){background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px}#note{width:min(520px,90vw);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:12px;font:14px system-ui}#note textarea{width:100%;box-sizing:border-box;height:130px;margin:10px 0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit}</style>
+<div id="help"><button id="tell">Report a problem</button></div>
+<dialog id="note"><b>Report a problem</b><div>What happened, where, and what did you expect? This makes one file with your text, the game's log, your seed and your saves. Nothing is sent: you attach the file yourself. Your Windows user name is taken out.</div><textarea id="words"></textarea><div id="made"></div><button id="pack">Make the file</button> <button id="shut">Close</button></dialog>
+<script>{const g=i=>document.getElementById(i),post=(u,b="")=>fetch(u,{method:"POST",headers:{"X-Tracker":"1"},body:b}).then(r=>r.json());
+// The icons are cut from the player's game the first time: put them in when they are there.
+async function icons(){if(typeof D==="undefined"||!D||!D.icons)return setTimeout(icons,1000);if(D.icons[0])return;const s=await fetch("/icons").then(r=>r.json()).catch(()=>({busy:true}));if(s.ready){D.icons=(await fetch("/data").then(r=>r.json())).icons;art.src=D.icons[0]}else if(s.busy)setTimeout(icons,2000)}
+g("tell").onclick=()=>{g("made").textContent="";g("note").showModal()};g("shut").onclick=()=>g("note").close();
+g("pack").onclick=async()=>{g("made").textContent="Working";const a=await post("/report",g("words").value).catch(e=>({error:e}));g("made").textContent=a.error?"It did not work: "+a.error:"Made: "+a.file};
+g("note").addEventListener("keydown",e=>e.stopPropagation());icons()}
+</script></html>

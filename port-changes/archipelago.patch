@@ -1,0 +1,2057 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 21034f8..db62689 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,6 +1,11 @@
+ cmake_minimum_required(VERSION 3.24)
+ project(sons_of_sparta_pc VERSION 0.3.0 LANGUAGES C CXX)
+ 
++# Test versions with the randomizer (mod/package.ps1 of the randomizer): no updates from, and no reports to, the port's own pages.
++if ("$ENV{SOS_TEST_BUILD}" STREQUAL "1")
++    add_compile_definitions(SOS_TEST_BUILD=1)
++endif()
++
+ if (NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+     message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 on Windows.")
+ endif()
+@@ -130,6 +135,7 @@ set(SOS_RUNTIME_SOURCES
+     src/peer_channel.cpp
+     src/sos_pit_online.cpp
+     src/sos_pit_stats.cpp
++    src/runtime_mods.cpp
+     src/pit_telemetry.c
+     src/pit_telemetry_sender.cpp
+     src/pit_telemetry_service.cpp
+@@ -158,6 +164,9 @@ endif()
+ add_executable(sons_of_sparta WIN32 src/loader.c ${SOS_RUNTIME_SOURCES} ${SOS_PLATFORM_SOURCES})
+ target_include_directories(sons_of_sparta PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
+ target_compile_options(sons_of_sparta PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror>)
++# Clang 23 added this warning; the port has a few write-only diagnostic counters.
++target_compile_options(sons_of_sparta PRIVATE
++    $<$<AND:$<COMPILE_LANGUAGE:C>,$<C_COMPILER_ID:Clang>,$<VERSION_GREATER_EQUAL:$<C_COMPILER_VERSION>,23>>:-Wno-error=unused-but-set-global>)
+ target_compile_definitions(sons_of_sparta PRIVATE SOS_PORT_VERSION="${PROJECT_VERSION}")
+ if (WIN32)
+     target_compile_definitions(sons_of_sparta PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+diff --git a/assets/launcher/icons/SOURCES.md b/assets/launcher/icons/SOURCES.md
+index 11f09ae..65181bd 100644
+--- a/assets/launcher/icons/SOURCES.md
++++ b/assets/launcher/icons/SOURCES.md
+@@ -64,6 +64,8 @@ CC0 asks for no attribution; the sources are kept for provenance.
+ `online.svg` is the Globe icon from Dragon's Crown Pro (SVG Repo 522410, CC0). It lost its white
+ background rectangle and the drop-shadow filter on its lower line, because neither can be tinted; no path was changed.
+ 
++`mods.svg` was drawn for this launcher (CC0).
++
+ ## Changes from the downloaded files
+ 
+ All files have LF line endings and their canonical names. No path was changed, and each file keeps the colours it was
+diff --git a/assets/launcher/icons/mods.svg b/assets/launcher/icons/mods.svg
+new file mode 100644
+index 0000000..8a022d2
+--- /dev/null
++++ b/assets/launcher/icons/mods.svg
+@@ -0,0 +1,3 @@
++<svg width="800px" height="800px" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
++<path d="M10 5A2 2 0 1 1 14 5V7H18A1 1 0 0 1 19 8V11H18A2 2 0 1 0 18 15H19V19A1 1 0 0 1 18 20H14V19A2 2 0 1 0 10 19V20H6A1 1 0 0 1 5 19V15H4A2 2 0 1 1 4 11H5V8A1 1 0 0 1 6 7H10V5Z" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
++</svg>
+diff --git a/docs/MODS.md b/docs/MODS.md
+new file mode 100644
+index 0000000..ebf7800
+--- /dev/null
++++ b/docs/MODS.md
+@@ -0,0 +1,65 @@
++# Mods
++
++A mod is a folder in `mods` next to the game, with a `mod.json` and a library (DLL). The launcher's **Mods** page lists them, each Off by default, with its options. Windows only for now.
++
++A mod's library is ordinary code with every right the game has. Only turn on mods you trust.
++
++## What the port does for the player
++
++- With no mod on, nothing is loaded and the game's code is the same as without this feature.
++- Any number of mods can be on together. Each looks at the code it changes and stays off when another mod has already changed it.
++- While a mod with `"gameplay": true` is on, Online Play is off and it counts as a cheat in effect: the saves that are written are marked, so nothing of it is published or ranked. Other mods leave Online Play as the player set it.
++- Mods with `"own_saves": true` keep saves, trophies and records in `user\mods\<id>`, and the normal ones are not touched. With several of them on, that combination has its own folder, `user\mods\<id>+<id>`. All other mods use the saves in play. The player's launcher settings and shader caches stay shared.
++- A mod that cannot be used stays off, the game starts normally, and the reason is in the log and on the screen.
++- The updater never touches the `mods` folder. The `Mods:` lines of the log go with a Bug Report.
++
++## mod.json
++
++```json
++{
++  "api": 1,
++  "id": "example",
++  "name": "Example",
++  "version": "1.0.0",
++  "author": "Somebody",
++  "description": "Says hello.",
++  "library": "example.dll",
++  "builds": ["CUSA57767-1.00", "CUSA57767-1.01"],
++  "stub_bytes": 0,
++  "gameplay": false,
++  "options": [
++    {"key": "greeting", "type": "text", "label": "Greeting", "help": "What it says.", "default": "hello"}
++  ]
++}
++```
++
++| Field | Meaning |
++| --- | --- |
++| `api` | `SOS_MOD_API_VERSION` of the `src/sos_mod_api.h` it was built with |
++| `id` | the folder's name: lower-case letters, digits, `-` and `_` |
++| `library` | a file inside the mod's folder |
++| `builds` | the game builds it supports |
++| `stub_bytes` | the room for its hooks beside the game image, at most 1 MiB |
++| `gameplay` | whether it changes how the game plays; `true` when left out. Say `false` only for a mod that gives no advantage, such as one for looks or sound: it plays online |
++| `own_saves` | whether it needs saves of its own, for example because it changes the world or how a new game starts; the same as `gameplay` when left out |
++| `options` | rows of the Mods page: `type` is `toggle` (`0` or `1`), `number` (with `min` and `max`), `choice` (with `choices`, each a `value` and a `label`), `text` or `password` |
++
++Choices are saved in `user\mods.json`, passwords included, as plain text.
++
++## The library
++
++It exports one C function, `sos_mod_start`, described in [`src/sos_mod_api.h`](../src/sos_mod_api.h). [`tests/example_mod.c`](../tests/example_mod.c) is a complete mod:
++
++```
++clang -shared -static -I src tests/example_mod.c -o mods/example/example.dll
++```
++
++- It is called once, before any of the game's code runs. The image is writable only then, so all hooks go in at that moment.
++- It runs after the port's own features have placed their hooks. Compare the code with what you expect before you change it, change everything or nothing, and return 0 when it does not match.
++- The game calls functions the System V way. A hook's handler needs `__attribute__((sysv_abi))`, and so does every pointer to a game function. The stub must be in `host->stubs`, which a rel32 jump reaches; it can jump to the library through a 64-bit address. `src/sos_cheat_patch.h` has the detours the port itself uses.
++- Call game functions only from the game's own thread, and do not wait in a hook: no files, network or locks.
++- Do not let a C++ exception leave the library.
++
++## For testing
++
++`SOS_MODS=id,id` turns exactly these mods on for one run, whatever the launcher saved, and `SOS_MODS=none` turns all off. `SOS_MOD_SAVES=user` keeps the saves of such mods in the user folder, for a run that already has its own (`--user`). `tools\test_mods.ps1` checks the loader without the game.
+diff --git a/gpu/shim/dcp_overlay_generic.cpp b/gpu/shim/dcp_overlay_generic.cpp
+index 4068554..0a9ec71 100644
+--- a/gpu/shim/dcp_overlay_generic.cpp
++++ b/gpu/shim/dcp_overlay_generic.cpp
+@@ -31,6 +31,7 @@
+ #include "runtime_cheats.h"
+ extern "C" void runtime_pad_suppress(uint32_t buttons, unsigned milliseconds);
+ #include "runtime_online.h"
++#include "runtime_mods.h"
+ #include "online/online_service.h"
+ #include "sos_pad_kind.h"
+ #include "sos_pit_online.h"
+@@ -1395,6 +1396,10 @@ void LogPresent() {
+         std::scoped_lock lock{imgui_mutex};
+         SetNotice(sos::TrValue(online_notice), std::chrono::seconds(3));
+     }
++    if (runtime_mods_take_notice(online_notice, sizeof(online_notice))) {
++        std::scoped_lock lock{imgui_mutex};
++        SetNotice(online_notice, std::chrono::seconds(8));
++    }
+     char guest_name[96];
+     if (runtime_online_take_guest_ready(guest_name, sizeof(guest_name))) {
+         std::scoped_lock lock{imgui_mutex};
+diff --git a/gpu/shim/window.cpp b/gpu/shim/window.cpp
+index 13279b1..8495926 100644
+--- a/gpu/shim/window.cpp
++++ b/gpu/shim/window.cpp
+@@ -47,7 +47,12 @@ void SetInputFocus(bool focused) {
+ }
+ 
+ extern "C" std::uint32_t dcpgpu_input_focus() {
+-    return input_focus.load(std::memory_order_acquire);
++    // A scripted run (SOS_PAD_FILE) plays in the background: its input counts as focused.
++    static const std::uint32_t scripted = [] {
++        const char* path = std::getenv("SOS_PAD_FILE");
++        return path && *path ? 1u : 0u;
++    }();
++    return input_focus.load(std::memory_order_acquire) | scripted;
+ }
+ 
+ extern "C" int dcpgpu_display_size(int monitor, int* width, int* height) {
+diff --git a/gpu/third_party/sirit/src/stream.h b/gpu/third_party/sirit/src/stream.h
+index 31c2680..f7cf0df 100644
+--- a/gpu/third_party/sirit/src/stream.h
++++ b/gpu/third_party/sirit/src/stream.h
+@@ -11,6 +11,7 @@
+ #include <cassert>
+ #include <concepts>
+ #include <cstddef>
++#include <cstdlib>
+ #include <functional>
+ #include <string_view>
+ #include <unordered_map>
+diff --git a/launcher/CMakeLists.txt b/launcher/CMakeLists.txt
+index d59d6eb..9855e0f 100644
+--- a/launcher/CMakeLists.txt
++++ b/launcher/CMakeLists.txt
+@@ -54,7 +54,7 @@ find_package(ZLIB REQUIRED)
+ add_library(sos_launcher_core STATIC boot_image.cpp bug_report.cpp bug_report_link.cpp build_diagnostics.cpp
+     controller_icons.cpp icon_bundle.cpp controller_prompts.c prompt_dialog.c image_glyphs.c file_browser.cpp
+     game_files.cpp
+-    game_install.cpp game_process.cpp game_profile.cpp header_art.cpp install_fs.cpp install_lock.cpp log_scrubber.cpp options.cpp page_icons.cpp paths.cpp recomplauncher.cpp
++    game_install.cpp game_process.cpp game_profile.cpp header_art.cpp install_fs.cpp install_lock.cpp log_scrubber.cpp mods.cpp options.cpp page_icons.cpp paths.cpp recomplauncher.cpp
+     install_file_writer.cpp pkg_extract.cpp report_history.cpp resolution.cpp save_integrity.cpp save_lineage.cpp settings.cpp trophy_content.cpp localization/ui_text.cpp
+     leaderboard_model.cpp ${PROJECT_SOURCE_DIR}/src/pit_history.cpp
+     updater/json.cpp
+@@ -82,7 +82,7 @@ sos_embed_page_icons("${PROJECT_SOURCE_DIR}/assets/launcher/icons")
+ add_dependencies(sos_launcher_core sos_page_icons)
+ target_sources(sos_launcher_core PRIVATE ${SOS_PAGE_ICON_SOURCE})
+ 
+-add_library(sos_launcher STATIC bug_report_page.cpp gpu_probe_process.cpp host.cpp integrity_badge.cpp launcher.cpp leaderboard_page.cpp my_reports.cpp online_client.cpp online_page.cpp
++add_library(sos_launcher STATIC bug_report_page.cpp gpu_probe_process.cpp host.cpp integrity_badge.cpp launcher.cpp leaderboard_page.cpp mods_page.cpp my_reports.cpp online_client.cpp online_page.cpp
+     online_settings.cpp online_view.cpp package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp update_config.cpp
+     updater/github_release.cpp updater/sha256.cpp updater/third_party/miniz/miniz.c
+     updater/update_controller.cpp updater/update_http.cpp updater/update_job.cpp updater/update_paths.cpp
+diff --git a/launcher/bug_report.cpp b/launcher/bug_report.cpp
+index 03e41c9..1bf8a1f 100644
+--- a/launcher/bug_report.cpp
++++ b/launcher/bug_report.cpp
+@@ -50,7 +50,7 @@ constexpr std::string_view kDesktopFactPrefixes[] = {
+     "GPU: Vulkan device ", "GPU: driver ", "GPU: Vulkan compatibility: ", "GPU: compatibility vendor=", "GPU: vertex input ",
+     "GPU compatibility: ", "GPU: rendering=", "GPU: buffer arenas of ", "GPU: buffer cache: ", "GPU: packed vertex input ",
+     "GPU: formats without full support: ", "Skip Dialogue: off", "Skip Dialogue: enabled", "Skip Dialogue: unavailable",
+-    "Cutscene Fast Forward: enabled", "Cutscene Fast Forward: unavailable",
++    "Cutscene Fast Forward: enabled", "Cutscene Fast Forward: unavailable", "Mods: ",
+     "Issue84 diag: active ", "Issue84 summary f=300 ", "Pipeline creation: failure ", "Swapchain: images requested ",
+     "Swapchain: surface present modes ", "Window: display ", "VideoOut: vblank ",
+ };
+diff --git a/launcher/bug_report_link.cpp b/launcher/bug_report_link.cpp
+index ef0c2af..bf0821c 100644
+--- a/launcher/bug_report_link.cpp
++++ b/launcher/bug_report_link.cpp
+@@ -20,7 +20,12 @@ namespace {
+ constexpr char kClientIdFile[] = "bug_report_client.txt";
+ constexpr char kEndpointFile[] = "bug_report_url.txt";
+ constexpr size_t kReceiptHexDigits = 64;
++#ifdef SOS_TEST_BUILD
++// Reports about the randomizer are not for the port's author: this address never exists.
++constexpr char kDefaultBugReportUrl[] = "wss://test-build.invalid/ws";
++#else
+ constexpr char kDefaultBugReportUrl[] = "wss://sons-of-sparta-bug-report.saulobenigno.workers.dev/ws";
++#endif
+ static_assert(sizeof(kDefaultBugReportUrl) > 1, "the production report endpoint must be configured");
+ static_assert(std::string_view(kDefaultBugReportUrl).ends_with("/ws"), "the report endpoint must be the Worker /ws route");
+ // "DI", version 1, chunk: server/lobby/src/incidents.js DUMP_FRAME.
+diff --git a/launcher/launcher.cpp b/launcher/launcher.cpp
+index 70c9e7e..e2939e9 100644
+--- a/launcher/launcher.cpp
++++ b/launcher/launcher.cpp
+@@ -46,6 +46,7 @@
+ #include "localization/ui_text.h"
+ #include "integrity_badge.h"
+ #include "leaderboard_page.h"
++#include "mods_page.h"
+ #include "online_page.h"
+ #include "online_settings.h"
+ #include "options.h"
+@@ -522,6 +523,7 @@ public:
+         if (!InstallDir().empty()) install_folders.push_back(InstallDir());
+         if (!paths_.app0.empty()) install_folders.push_back(paths_.app0);
+         online_page_ = std::make_unique<OnlinePage>(UserDir());
++        mods_page_ = std::make_unique<ModsPage>(UserDir());
+         timed("online_page");
+         leaderboard_page_ = std::make_unique<LeaderboardPage>(UserDir(), LeaderboardHooks{
+             [this]() -> OnlineClient* { return online_page_ ? online_page_->client() : nullptr; },
+@@ -1048,6 +1050,10 @@ private:
+         case PageId::kCheats:
+             return {name, "Optional gameplay modifiers, all Off by default.", [this](trg::Ui& ui) { PageCheats(ui); },
+                     nullptr, nullptr};
++        case PageId::kMods:
++            return {name, "Mods made by other people, all Off by default.",
++                    [this](trg::Ui& ui) { if (mods_page_) mods_page_->Draw(ui, build_ ? BuildKey(*build_) : std::string()); },
++                    nullptr, nullptr};
+         case PageId::kControls:
+             return {name, "Controller and keyboard.", [this](trg::Ui& ui) { PageControls(ui); }, nullptr, nullptr};
+         case PageId::kTrophies:
+@@ -2386,6 +2392,7 @@ private:
+     OnScreenControllerSetting on_screen_controller_;
+ #endif
+     std::unique_ptr<OnlinePage> online_page_;
++    std::unique_ptr<ModsPage> mods_page_;
+     std::unique_ptr<LeaderboardPage> leaderboard_page_;
+     std::unique_ptr<BugReportPage> bug_report_page_;
+     std::string os_text_;
+diff --git a/launcher/localization/pt_br_ui_text.inc b/launcher/localization/pt_br_ui_text.inc
+index 45f6511..7b77a5f 100644
+--- a/launcher/localization/pt_br_ui_text.inc
++++ b/launcher/localization/pt_br_ui_text.inc
+@@ -1262,4 +1262,28 @@ UDP endpoint available through your router on UDP port %s. Direct peer connectiv
+ Your router may stop some players from connecting to you.	Seu roteador pode impedir que alguns jogadores se conectem a você.
+ Automatic setup is not available on your router.	A configuração automática não está disponível no seu roteador.
+ Available. A Pit session that cannot connect directly connects through the online service.	Disponível. Uma sessão do Poço que não consegue se conectar diretamente se conecta pelo serviço online.
++Mods	Mods
++Mods made by other people, all Off by default.	Mods feitos por outras pessoas, todos desligados por padrão.
++Mods are available on Windows only.	Mods estão disponíveis apenas no Windows.
++Mods are made by other people and run their own code on this PC. Only turn on mods you trust.	Mods são feitos por outras pessoas e executam o próprio código neste PC. Ligue apenas mods em que você confia.
++Any number of mods can be on together. While one that changes how the game plays is on, Online Play is off and your progress counts as played with cheats.	Qualquer número de mods pode ficar ligado ao mesmo tempo. Enquanto um que muda a forma de jogar está ligado, o Jogo Online fica desligado e o seu progresso conta como jogado com trapaças.
++Mods that keep their own saves and trophies do not touch your normal ones. Each combination of such mods has its own.	Os mods que mantêm os próprios saves e troféus não alteram os seus normais. Cada combinação desses mods tem os seus.
++Mods folder	Pasta de mods
++Put the folder of each mod in here.	Coloque aqui a pasta de cada mod.
++Open folder	Abrir pasta
++No mods are installed.	Nenhum mod está instalado.
++Use this mod	Usar este mod
++Changes how the game plays. Keeps its own saves.	Muda a forma de jogar. Mantém os próprios saves.
++Changes how the game plays. Uses your normal saves.	Muda a forma de jogar. Usa os seus saves normais.
++Keeps its own saves.	Mantém os próprios saves.
++Uses your normal saves.	Usa os seus saves normais.
++It does not support this game version.	Ele não é compatível com esta versão do jogo.
++The mod settings could not be saved.	Não foi possível salvar as configurações dos mods.
++Its mod.json cannot be read.	O mod.json dele não pode ser lido.
++It was made for another version of this port.	Ele foi feito para outra versão deste port.
++The id in its mod.json is not the name of its folder.	O id no mod.json dele não é o nome da pasta.
++Its library is missing or outside its own folder.	A biblioteca dele não existe ou está fora da própria pasta.
++One of the options in its mod.json is wrong.	Uma das opções no mod.json dele está errada.
++It asks for too much room.	Ele pede espaço demais.
++Its mod.json names no game version.	O mod.json dele não indica nenhuma versão do jogo.
+ )PTBR";
+diff --git a/launcher/mobile_nav.h b/launcher/mobile_nav.h
+index 4b0fbe2..6b1a7e3 100644
+--- a/launcher/mobile_nav.h
++++ b/launcher/mobile_nav.h
+@@ -20,7 +20,7 @@ inline trg::MobileLayout MobileNavigation() {
+         {"Play", {at(PageId::kPlay)}},
+         {"Settings", {at(PageId::kDisplay), at(PageId::kGraphics), at(PageId::kGameplay), at(PageId::kControls)}},
+         {"Online", {at(PageId::kOnline), at(PageId::kLeaderboards)}},
+-        {"More", {at(PageId::kCheats), at(PageId::kTrophies), at(PageId::kBugReport), at(PageId::kAbout)}, true}};
++        {"More", {at(PageId::kCheats), at(PageId::kMods), at(PageId::kTrophies), at(PageId::kBugReport), at(PageId::kAbout)}, true}};
+     return layout;
+ }
+ 
+diff --git a/launcher/mods.cpp b/launcher/mods.cpp
+new file mode 100644
+index 0000000..421d808
+--- /dev/null
++++ b/launcher/mods.cpp
+@@ -0,0 +1,262 @@
++#include "mods.h"
++
++#include <algorithm>
++#include <charconv>
++#include <fstream>
++#include <iterator>
++#include <optional>
++#include <system_error>
++
++#include "net/json.h"
++#include "paths.h"
++#include "sos_mod_api.h"
++#include "utf8.h"
++
++namespace sos {
++namespace {
++
++using net::Json;
++namespace fs = std::filesystem;
++
++constexpr uintmax_t kMostFileBytes = 256 * 1024;
++constexpr size_t kMostTextBytes = 1024;
++constexpr size_t kMostMods = 64;
++constexpr size_t kMostOptions = 64;
++
++constexpr char kNotReadable[] = "Its mod.json cannot be read.";
++constexpr char kOtherApi[] = "It was made for another version of this port.";
++constexpr char kWrongId[] = "The id in its mod.json is not the name of its folder.";
++constexpr char kWrongLibrary[] = "Its library is missing or outside its own folder.";
++constexpr char kWrongOption[] = "One of the options in its mod.json is wrong.";
++constexpr char kWrongStubs[] = "It asks for too much room.";
++constexpr char kNoBuilds[] = "Its mod.json names no game version.";
++
++// Ids and option keys: lower-case letters, digits, - and _.
++bool IsIdentifier(std::string_view text) {
++    return !text.empty() && text.size() <= 48 &&
++           text.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_") == std::string_view::npos;
++}
++
++std::optional<Json> ReadJson(const fs::path& file) {
++    std::error_code ec;
++    const uintmax_t size = fs::file_size(file, ec);
++    if (ec || size > kMostFileBytes) return std::nullopt;
++    std::ifstream in(file, std::ios::binary);
++    if (!in) return std::nullopt;
++    std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
++    if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
++    std::optional<Json> json = Json::parse(text);
++    if (!json || !json->is_object()) return std::nullopt;
++    return json;
++}
++
++// One line of text, for the page and the log.
++std::string TextOf(const Json& object, std::string_view key) {
++    std::string text = object[key].as_string().substr(0, kMostTextBytes);
++    std::replace_if(text.begin(), text.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; }, ' ');
++    return text;
++}
++
++std::string ValueText(const Json& value) {
++    if (value.is_bool()) return value.as_bool() ? "1" : "0";
++    if (value.is_number()) return std::to_string(value.as_int());
++    return value.as_string().substr(0, kMostTextBytes);
++}
++
++std::optional<int> WholeNumber(std::string_view text) {
++    int value = 0;
++    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
++    if (error != std::errc() || end != text.data() + text.size()) return std::nullopt;
++    return value;
++}
++
++std::optional<ModOption> ReadOption(const Json& json) {
++    ModOption option;
++    option.key = json["key"].as_string();
++    option.label = TextOf(json, "label");
++    option.help = TextOf(json, "help");
++    option.default_value = ValueText(json["default"]);
++    if (!IsIdentifier(option.key) || option.label.empty()) return std::nullopt;
++    const std::string& type = json["type"].as_string();
++    if (type == "toggle") {
++        option.type = ModOption::Type::kToggle;
++        if (option.default_value.empty()) option.default_value = "0";
++    } else if (type == "number") {
++        option.type = ModOption::Type::kNumber;
++        constexpr int64_t kFarthest = 1'000'000'000;
++        const int64_t min = json["min"].as_int(), max = json["max"].as_int();
++        if (!json["min"].is_number() || !json["max"].is_number() || min >= max || min < -kFarthest || max > kFarthest) {
++            return std::nullopt;
++        }
++        option.min = int(min);
++        option.max = int(max);
++    } else if (type == "choice") {
++        option.type = ModOption::Type::kChoice;
++        for (const Json& choice : json["choices"].items()) {
++            option.choices.push_back({ValueText(choice["value"]), TextOf(choice, "label")});
++            if (option.choices.back().label.empty()) return std::nullopt;
++        }
++    } else if (type == "text") {
++        option.type = ModOption::Type::kText;
++    } else if (type == "password") {
++        option.type = ModOption::Type::kPassword;
++    } else {
++        return std::nullopt;
++    }
++    if (!IsValidModOption(option, option.default_value)) return std::nullopt;
++    return option;
++}
++
++// The library named by mod.json, only when it is a file inside the mod's own folder, links followed.
++fs::path LibraryIn(const fs::path& folder, const std::string& name) {
++    const fs::path relative = PathFromUtf8(name);
++    if (name.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory()) return {};
++    std::error_code ec;
++    const fs::path home = fs::canonical(folder, ec);
++    if (ec) return {};
++    const fs::path library = fs::canonical(home / relative, ec);
++    if (ec || !fs::is_regular_file(library, ec) || ec) return {};
++    const auto [left, right] = std::mismatch(home.begin(), home.end(), library.begin(), library.end());
++    return left == home.end() && right != library.end() ? library : fs::path{};
++}
++
++Mod ReadMod(const fs::path& folder) {
++    Mod mod;
++    mod.folder = folder;
++    mod.id = mod.name = Utf8(folder.filename());
++    const std::optional<Json> json = ReadJson(folder / "mod.json");
++    if (!json) {
++        mod.problem = kNotReadable;
++        return mod;
++    }
++    if (const std::string name = TextOf(*json, "name"); !name.empty()) mod.name = name;
++    mod.version = TextOf(*json, "version");
++    mod.author = TextOf(*json, "author");
++    mod.description = TextOf(*json, "description");
++    mod.gameplay = (*json)["gameplay"].as_bool(true);
++    mod.own_saves = (*json)["own_saves"].as_bool(mod.gameplay);
++    if (!IsIdentifier(mod.id) || (*json)["id"].as_string() != mod.id) mod.problem = kWrongId;
++    if (mod.problem.empty() && (*json)["api"].as_int() != SOS_MOD_API_VERSION) mod.problem = kOtherApi;
++    if (!mod.problem.empty()) return mod;
++    for (const Json& build : (*json)["builds"].items()) mod.builds.push_back(build.as_string());
++    const int64_t stubs = (*json)["stub_bytes"].as_int();
++    const std::vector<Json>& options = (*json)["options"].items();
++    if (stubs < 0 || stubs > int64_t(kMostModStubBytes)) mod.problem = kWrongStubs;
++    else mod.stub_bytes = size_t(stubs);
++    for (const Json& entry : options) {
++        std::optional<ModOption> option = ReadOption(entry);
++        if (!option || mod.FindOption(option->key) || mod.options.size() == kMostOptions) {
++            mod.problem = kWrongOption;
++            break;
++        }
++        mod.options.push_back(std::move(*option));
++    }
++    mod.library = LibraryIn(folder, (*json)["library"].as_string());
++    if (mod.library.empty()) mod.problem = kWrongLibrary;
++    if (mod.builds.empty()) mod.problem = kNoBuilds;
++    return mod;
++}
++
++} // namespace
++
++const ModOption* Mod::FindOption(std::string_view key) const {
++    const auto found = std::find_if(options.begin(), options.end(), [&](const ModOption& option) { return option.key == key; });
++    return found == options.end() ? nullptr : &*found;
++}
++
++bool Mod::Supports(std::string_view build_key) const {
++    return std::find(builds.begin(), builds.end(), build_key) != builds.end();
++}
++
++fs::path ModsDirectory() {
++    fs::path directory;
++    return ExecutableDirectory(directory) ? directory / "mods" : fs::path{};
++}
++
++std::vector<Mod> FindMods(const fs::path& directory) {
++    std::vector<Mod> mods;
++    std::error_code ec;
++    if (directory.empty()) return mods;
++    for (fs::directory_iterator it(directory, ec), end; !ec && it != end && mods.size() < kMostMods; it.increment(ec)) {
++        std::error_code entry;
++        if (it->is_directory(entry) && fs::is_regular_file(it->path() / "mod.json", entry)) mods.push_back(ReadMod(it->path()));
++    }
++    std::sort(mods.begin(), mods.end(), [](const Mod& a, const Mod& b) { return a.id < b.id; });
++    return mods;
++}
++
++bool IsValidModOption(const ModOption& option, std::string_view value) {
++    switch (option.type) {
++    case ModOption::Type::kToggle: return value == "0" || value == "1";
++    case ModOption::Type::kNumber: {
++        const std::optional<int> number = WholeNumber(value);
++        return number && *number >= option.min && *number <= option.max;
++    }
++    case ModOption::Type::kChoice:
++        return std::any_of(option.choices.begin(), option.choices.end(),
++                           [&](const ModOption::Choice& choice) { return choice.value == value; });
++    case ModOption::Type::kText:
++    case ModOption::Type::kPassword: return value.size() <= kMostTextBytes;
++    }
++    return false;
++}
++
++ModSettings::ModSettings(const fs::path& user_dir) : file_(user_dir / "mods.json") {
++    const std::optional<Json> json = ReadJson(file_);
++    if (!json) return;
++    for (const auto& [id, saved] : json->members()) {
++        State& state = mods_[id];
++        state.on = saved["on"].as_bool();
++        for (const auto& [key, value] : saved["options"].members()) state.options[key] = value.as_string();
++    }
++}
++
++bool ModSettings::IsOn(const std::string& id) const {
++    const auto found = mods_.find(id);
++    return found != mods_.end() && found->second.on;
++}
++
++void ModSettings::SetOn(const Mod& mod, bool on) { mods_[mod.id].on = on; }
++
++std::string ModSettings::Get(const Mod& mod, const ModOption& option) const {
++    const auto found = mods_.find(mod.id);
++    if (found == mods_.end()) return option.default_value;
++    const auto value = found->second.options.find(option.key);
++    return value != found->second.options.end() && IsValidModOption(option, value->second) ? value->second : option.default_value;
++}
++
++void ModSettings::Set(const Mod& mod, const ModOption& option, std::string value) {
++    mods_[mod.id].options[option.key] = std::move(value);
++}
++
++bool ModSettings::Save() const {
++    Json json = Json::Object();
++    for (const auto& [id, state] : mods_) {
++        Json options = Json::Object();
++        for (const auto& [key, value] : state.options) options.set(key, value);
++        Json entry = Json::Object();
++        entry.set("on", state.on);
++        entry.set("options", std::move(options));
++        json.set(id, std::move(entry));
++    }
++    std::error_code ec;
++    fs::create_directories(file_.parent_path(), ec);
++    fs::path fresh = file_;
++    fresh += ".tmp";
++    {
++        std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
++        out << json.dump() << '\n';
++        out.close();
++        if (!out) {
++            fs::remove(fresh, ec);
++            return false;
++        }
++    }
++    fs::rename(fresh, file_, ec);
++    if (!ec) return true;
++    std::error_code ignored;
++    fs::remove(fresh, ignored);
++    return false;
++}
++
++} // namespace sos
+diff --git a/launcher/mods.h b/launcher/mods.h
+new file mode 100644
+index 0000000..2c8bdd6
+--- /dev/null
++++ b/launcher/mods.h
+@@ -0,0 +1,70 @@
++// The mods installed next to the game, mods\<id>\mod.json, and which of them the player turned on (user\mods.json). Shared by
++// the launcher's Mods page and the game (src/runtime_mods.cpp). The file format is in docs/MODS.md.
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <filesystem>
++#include <map>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace sos {
++
++struct ModOption {
++    enum class Type { kToggle, kNumber, kChoice, kText, kPassword };
++    struct Choice {
++        std::string value, label;
++    };
++    std::string key, label, help, default_value;
++    Type type = Type::kText;
++    int min = 0, max = 0;         // kNumber
++    std::vector<Choice> choices;  // kChoice
++};
++
++struct Mod {
++    std::string id, name, version, author, description;
++    std::filesystem::path folder, library;
++    std::vector<std::string> builds;
++    size_t stub_bytes = 0;
++    bool gameplay = true;   // it changes how the game plays: no Online Play, and the saves count as played with cheats
++    bool own_saves = true;  // it does not use the normal saves; as `gameplay` when mod.json does not say
++    std::vector<ModOption> options;
++    std::string problem;  // why it cannot be used, in English; empty when it can
++
++    const ModOption* FindOption(std::string_view key) const;
++    bool Supports(std::string_view build_key) const;
++};
++
++inline constexpr size_t kMostModStubBytes = 1024 * 1024;
++
++// mods next to the executable.
++std::filesystem::path ModsDirectory();
++
++// Every folder of `directory` that has a mod.json, by name. A mod with a wrong mod.json is listed with its problem.
++std::vector<Mod> FindMods(const std::filesystem::path& directory);
++
++// False for a value the option does not take; the default is used then.
++bool IsValidModOption(const ModOption& option, std::string_view value);
++
++class ModSettings {
++public:
++    explicit ModSettings(const std::filesystem::path& user_dir);
++
++    bool IsOn(const std::string& id) const;
++    void SetOn(const Mod& mod, bool on);
++    std::string Get(const Mod& mod, const ModOption& option) const;
++    void Set(const Mod& mod, const ModOption& option, std::string value);
++    bool Save() const;
++
++private:
++    struct State {
++        bool on = false;
++        std::map<std::string, std::string> options;
++    };
++    std::filesystem::path file_;
++    std::map<std::string, State> mods_;
++};
++
++} // namespace sos
+diff --git a/launcher/mods_page.cpp b/launcher/mods_page.cpp
+new file mode 100644
+index 0000000..c2ac2e4
+--- /dev/null
++++ b/launcher/mods_page.cpp
+@@ -0,0 +1,143 @@
++#include "mods_page.h"
++
++#include <cfloat>
++#include <cstdio>
++#include <cstdlib>
++#include <system_error>
++
++#include <imgui.h>
++
++#include "localization/ui_text.h"
++#include "trg/platform.h"
++#include "utf8.h"
++
++namespace sos {
++namespace {
++
++constexpr double kLookEverySeconds = 2.0;
++constexpr int kMostButtons = 4;
++
++} // namespace
++
++ModsPage::ModsPage(const std::filesystem::path& user_dir) : directory_(ModsDirectory()), settings_(user_dir) {}
++
++void ModsPage::Save(trg::Ui& ui) {
++    if (!settings_.Save()) ui.SetStatus(Tr("The mod settings could not be saved."));
++}
++
++void ModsPage::Draw(trg::Ui& ui, const std::string& build) {
++#ifndef _WIN32
++    (void)build;
++    ui.Help("Mods are available on Windows only.");
++    ui.EndRows();
++#else
++    if (ImGui::GetTime() >= next_look_) {
++        next_look_ = ImGui::GetTime() + kLookEverySeconds;
++        mods_ = FindMods(directory_);
++    }
++    ui.Help("Mods are made by other people and run their own code on this PC. Only turn on mods you trust.");
++    ui.Help("Any number of mods can be on together. While one that changes how the game plays is on, Online Play is off and your "
++            "progress counts as played with cheats.");
++    ui.Help("Mods that keep their own saves and trophies do not touch your normal ones. Each combination of such mods has its own.");
++    if (ui.ButtonRow("Mods folder", "Put the folder of each mod in here.", "Open folder")) {
++        std::error_code ignored;
++        std::filesystem::create_directories(directory_, ignored);
++        trg::OpenInFileManager(Utf8(directory_));
++    }
++    ui.EndRows();
++    if (mods_.empty()) ui.Help("No mods are installed.");
++    for (const Mod& mod : mods_) {
++        ImGui::PushID(mod.id.c_str());
++        DrawMod(ui, mod, build);
++        ImGui::PopID();
++    }
++#endif
++}
++
++void ModsPage::DrawMod(trg::Ui& ui, const Mod& mod, const std::string& build) {
++    ui.Heading(mod.name.c_str());
++    std::string about = mod.version;
++    if (!mod.author.empty()) about += (about.empty() ? "" : " \xC2\xB7 ") + mod.author;
++    if (!about.empty()) ui.Help(about.c_str());
++    if (!mod.description.empty()) ui.Help(mod.description.c_str());
++    const char* problem = !mod.problem.empty() ? mod.problem.c_str()
++                          : !build.empty() && !mod.Supports(build) ? "It does not support this game version." : nullptr;
++    const bool on = settings_.IsOn(mod.id);
++    ui.Row("Use this mod", mod.gameplay ? (mod.own_saves ? "Changes how the game plays. Keeps its own saves." : "Changes how the game plays. Uses your normal saves.")
++                                        : (mod.own_saves ? "Keeps its own saves." : "Uses your normal saves."));
++    ImGui::BeginDisabled(problem && !on);
++    if (const int picked = ui.Segmented("on", {"Off", "On"}, on ? 1 : 0); picked >= 0 && (picked == 1) != on) {
++        settings_.SetOn(mod, picked == 1);
++        Save(ui);
++    }
++    ImGui::EndDisabled();
++    if (problem) {
++        ui.EndRows();
++        ui.Help(problem);
++        return;
++    }
++    if (settings_.IsOn(mod.id)) {
++        for (const ModOption& option : mod.options) DrawOption(ui, mod, option);
++    }
++    ui.EndRows();
++}
++
++void ModsPage::DrawOption(trg::Ui& ui, const Mod& mod, const ModOption& option) {
++    const std::string value = settings_.Get(mod, option);
++    std::string chosen = value;
++    ui.Row(option.label.c_str(), option.help.empty() ? nullptr : option.help.c_str());
++    ImGui::PushID(option.key.c_str());
++    switch (option.type) {
++    case ModOption::Type::kToggle:
++        if (const int picked = ui.Segmented("toggle", {"Off", "On"}, value == "1" ? 1 : 0); picked >= 0) chosen = picked ? "1" : "0";
++        break;
++    case ModOption::Type::kNumber: {
++        int number = std::atoi(value.c_str());
++        ImGui::SetNextItemWidth(-FLT_MIN);
++        ImGui::SliderInt("##number", &number, option.min, option.max, "%d", ImGuiSliderFlags_AlwaysClamp);
++        chosen = std::to_string(number);
++        break;
++    }
++    case ModOption::Type::kChoice: {
++        int selected = 0;
++        std::vector<std::string> labels;
++        for (size_t i = 0; i < option.choices.size(); ++i) {
++            labels.push_back(option.choices[i].label);
++            if (option.choices[i].value == value) selected = int(i);
++        }
++        int picked = -1;
++        if (labels.size() <= size_t(kMostButtons)) {
++            picked = ui.Segmented("choice", labels, selected);
++        } else {
++            ImGui::SetNextItemWidth(-FLT_MIN);
++            if (ImGui::BeginCombo("##choice", labels[size_t(selected)].c_str())) {
++                for (int i = 0; i < int(labels.size()); ++i) {
++                    ImGui::PushID(i);
++                    if (ImGui::Selectable(labels[size_t(i)].c_str(), i == selected)) picked = i;
++                    ImGui::PopID();
++                }
++                ImGui::EndCombo();
++            }
++        }
++        if (picked >= 0) chosen = option.choices[size_t(picked)].value;
++        break;
++    }
++    case ModOption::Type::kText:
++    case ModOption::Type::kPassword: {
++        char text[1025];
++        std::snprintf(text, sizeof(text), "%s", value.c_str());
++        ImGui::SetNextItemWidth(-FLT_MIN);
++        ImGui::InputText("##text", text, sizeof(text),
++                         option.type == ModOption::Type::kPassword ? ImGuiInputTextFlags_Password : ImGuiInputTextFlags_None);
++        chosen = text;
++        break;
++    }
++    }
++    ImGui::PopID();
++    if (chosen != value) {
++        settings_.Set(mod, option, chosen);
++        Save(ui);
++    }
++}
++
++} // namespace sos
+diff --git a/launcher/mods_page.h b/launcher/mods_page.h
+new file mode 100644
+index 0000000..a127961
+--- /dev/null
++++ b/launcher/mods_page.h
+@@ -0,0 +1,31 @@
++#pragma once
++
++#include <filesystem>
++#include <string>
++#include <vector>
++
++#include "mods.h"
++#include "trg/launcher.h"
++
++namespace sos {
++
++// The launcher's Mods page: what is in the mods folder, a switch for each mod and the options of the ones that are on.
++class ModsPage {
++public:
++    explicit ModsPage(const std::filesystem::path& user_dir);
++
++    // `build` is the installed game build ("CUSA57767-1.01"), empty when none is.
++    void Draw(trg::Ui& ui, const std::string& build);
++
++private:
++    void DrawMod(trg::Ui& ui, const Mod& mod, const std::string& build);
++    void DrawOption(trg::Ui& ui, const Mod& mod, const ModOption& option);
++    void Save(trg::Ui& ui);
++
++    std::filesystem::path directory_;
++    ModSettings settings_;
++    std::vector<Mod> mods_;
++    double next_look_ = 0.0;  // the folder is read again now and then while the page is open
++};
++
++} // namespace sos
+diff --git a/launcher/options.cpp b/launcher/options.cpp
+index 49dfccd..20d876c 100644
+--- a/launcher/options.cpp
++++ b/launcher/options.cpp
+@@ -76,6 +76,7 @@ const char* PageName(PageId page) {
+     case PageId::kGameplay: return "Gameplay";
+     case PageId::kOnline: return "Online";
+     case PageId::kCheats: return "Cheats";
++    case PageId::kMods: return "Mods";
+     case PageId::kControls: return "Controls";
+     case PageId::kTrophies: return "Trophies";
+     case PageId::kLeaderboards: return "Leaderboards";
+diff --git a/launcher/options.h b/launcher/options.h
+index bb6fc9e..33892c6 100644
+--- a/launcher/options.h
++++ b/launcher/options.h
+@@ -25,11 +25,11 @@ WindowSize WindowSizeOf(int height, const SosAspectRatio& aspect);
+ 
+ std::vector<WindowSize> WindowSizesFor(const SosAspectRatio& aspect);
+ 
+-enum class PageId { kPlay, kDisplay, kGraphics, kGameplay, kOnline, kCheats, kControls, kTrophies, kBugReport, kAbout, kLeaderboards };
++enum class PageId { kPlay, kDisplay, kGraphics, kGameplay, kOnline, kCheats, kControls, kTrophies, kBugReport, kAbout, kLeaderboards, kMods };
+ 
+ inline constexpr PageId kPageOrder[] = {PageId::kPlay,         PageId::kDisplay,  PageId::kGraphics, PageId::kGameplay,
+-                                        PageId::kOnline,       PageId::kLeaderboards, PageId::kCheats, PageId::kControls,
+-                                        PageId::kTrophies,     PageId::kBugReport, PageId::kAbout};
++                                        PageId::kOnline,       PageId::kLeaderboards, PageId::kCheats, PageId::kMods,
++                                        PageId::kControls,     PageId::kTrophies, PageId::kBugReport, PageId::kAbout};
+ 
+ const char* PageName(PageId page);
+ 
+diff --git a/launcher/page_icons.cpp b/launcher/page_icons.cpp
+index 8db11cf..fab7697 100644
+--- a/launcher/page_icons.cpp
++++ b/launcher/page_icons.cpp
+@@ -26,7 +26,7 @@ constexpr PageIconAsset kAssets[] = {
+     {PageId::kPlay, "play.svg", 0.84f},         {PageId::kDisplay, "display.svg", 0.90f},
+     {PageId::kGraphics, "graphics.svg", 0.84f}, {PageId::kGameplay, "gameplay.svg", 0.92f},
+     {PageId::kOnline, "online.svg", 0.90f},      {PageId::kLeaderboards, "leaderboards.svg", 0.86f},
+-    {PageId::kCheats, "cheats.svg", 0.92f},
++    {PageId::kCheats, "cheats.svg", 0.92f},      {PageId::kMods, "mods.svg", 0.90f},
+     {PageId::kControls, "controls.svg", 0.94f}, {PageId::kTrophies, "trophies.svg", 0.86f},
+     {PageId::kBugReport, "bug-report.svg", 0.90f}, {PageId::kAbout, "about.svg", 0.88f},
+ };
+diff --git a/launcher/update_config.cpp b/launcher/update_config.cpp
+index a14156d..085a8e0 100644
+--- a/launcher/update_config.cpp
++++ b/launcher/update_config.cpp
+@@ -104,6 +104,13 @@ trg::update::UpdateConfig MakeUpdateConfig(const std::filesystem::path& install_
+ #endif
+ #endif
+ 
++#ifdef SOS_TEST_BUILD
++    // A test version for the randomizer: the port's own release would replace it.
++    config.install_supported = false;
++    config.install_unsupported_reason =
++        "This is a test version for the randomizer. Get new versions from the place where you got this one.";
++#endif
++
+     config.log = [](std::string_view text) { std::printf("Updater: %.*s\n", int(text.size()), text.data()); };
+ 
+     if (const std::optional<std::string> version = TestVariable("SOS_UPDATE_TEST_CURRENT_VERSION"); version) {
+diff --git a/launcher/updater/update_paths.cpp b/launcher/updater/update_paths.cpp
+index 39a8155..4e4464c 100644
+--- a/launcher/updater/update_paths.cpp
++++ b/launcher/updater/update_paths.cpp
+@@ -253,7 +253,7 @@ bool IsSafeRelativePath(std::string_view path, std::string* reason) {
+ bool IsProtectedRelativePath(std::string_view normalized_path) {
+   if (normalized_path == kReleaseManifest) return false;
+   static constexpr const char* kProtectedNames[] = {
+-      "game", "user", "user_data", "user_data.migrating", "logs", "cache", "content", "save", "saves", "savedata", "recompdata",
++      "game", "user", "mods", "user_data", "user_data.migrating", "logs", "cache", "content", "save", "saves", "savedata", "recompdata",
+       "settings", "profiles", "achievements", "trophy", "trophies", "screenshot", "screenshots",
+       "sce_sys", "sce_module", "prepared", "extracted", "image", "dlc", "cusa57767"};
+   static constexpr const char* kProtectedFiles[] = {
+diff --git a/src/loader.c b/src/loader.c
+index 7c46835..13ff766 100644
+--- a/src/loader.c
++++ b/src/loader.c
+@@ -27,6 +27,7 @@
+ #include "sos_hermes_unlock.h"
+ #include "sos_pit_unlock.h"
+ #include "sos_pit_stats.h"
++#include "runtime_mods.h"
+ #include "pit_telemetry.h"
+ #include "runtime_integrity.h"
+ #include "sos_reveal_full_map.h"
+@@ -1027,15 +1028,26 @@ int main(int argc, char **argv) {
+         }
+     }
+ 
++    /* Where the saves, the trophies and their records are: mods can have their own. */
++    static char save_dir[4200];
++    snprintf(save_dir, sizeof(save_dir), "%s", user_dir);
++    size_t mods_stub_bytes = 0;
++    if (!check_imports && !cpu_only) {
++        SosGameBuild mods_build;
++        char mods_key[64] = "";
++        if (sos_game_build(paths.image_dir, &mods_build))
++            snprintf(mods_key, sizeof(mods_key), "%s-%s", mods_build.title_id, mods_build.version);
++        mods_stub_bytes = runtime_mods_select(user_dir, mods_key, save_dir, sizeof(save_dir));
++    }
+     {
+-        if (app0) runtime_file_configure(app0, user_dir);
++        if (app0) runtime_file_configure(app0, save_dir);
+         if (controller_icons.assets[0] && controller_icons.streamed[0] && controller_icons.bundle[0] &&
+             runtime_file_alias("/app0/Media/resources.assets", controller_icons.assets) == 0 &&
+             runtime_file_alias("/app0/Media/resources.assets.resS", controller_icons.streamed) == 0 &&
+             runtime_file_alias("/app0/Media/StreamingAssets/aa/PS4/0342107720d621839faadc2c6c3deb69.bundle", controller_icons.bundle) == 0)
+             puts("Controller icons: prepared copies in use");
+         runtime_savedata_configure("CUSA57767");
+-        trophy_runtime_configure(app0, user_dir);
++        trophy_runtime_configure(app0, save_dir);
+         trophy_runtime_set_unlock_gate(runtime_online_viewing);
+         runtime_savedata_set_write_gate(runtime_online_saves_held);
+         runtime_pad_set_settings(settings_file);
+@@ -1143,7 +1155,8 @@ int main(int argc, char **argv) {
+         SOS_CHEAT_STUB_BYTES + point_stub_bytes + SOS_PIT_ONLINE_STUB_BYTES;
+     const size_t dialogue_stub_bytes = skip_dialogue_wanted ? SOS_SKIP_DIALOGUE_STUB_BYTES : 0;
+     const size_t stats_stub_offset = dialogue_stub_offset + dialogue_stub_bytes;
+-    const size_t stub_area = round_page(stats_stub_offset + SOS_PIT_STATS_STUB_BYTES);
++    const size_t mods_stub_offset = stats_stub_offset + SOS_PIT_STATS_STUB_BYTES;
++    const size_t stub_area = round_page(mods_stub_offset + mods_stub_bytes);
+     char compat_key[64] = "";
+     {
+         SosGameBuild compat_build;
+@@ -1520,6 +1533,11 @@ int main(int argc, char **argv) {
+         if (stats_hooks < 0) fail(stats_message);
+         printf("Pit Statistics: %s (%d hooks)\n", stats_message, stats_hooks);
+     }
++    {
++        char mods_message[600] = "";
++        if (runtime_mods_start(image, size, compat_key, image + round_page(size) + mods_stub_offset, mods_stub_bytes,
++                               mods_message, sizeof(mods_message)) < 0) fail(mods_message);
++    }
+     const char *map_status = sos_reveal_full_map_apply(image, size, prompt_key, reveal_full_map_wanted);
+     printf("Reveal Full Map: %s\n", map_status);
+     if (reveal_full_map_wanted && strcmp(map_status, "enabled") == 0) {
+@@ -1593,8 +1611,8 @@ int main(int argc, char **argv) {
+         sos_startup_milestone("linked modules initialized");
+     }
+     runtime_cheats_start(settings_file);
+-    runtime_integrity_start(user_dir, sos_pit_stats_in_pit);
+-    pit_telemetry_service_start(settings_file, user_dir, compat_key[0] ? compat_key : prompt_key);
++    runtime_integrity_start(save_dir, sos_pit_stats_in_pit);
++    pit_telemetry_service_start(settings_file, save_dir, compat_key[0] ? compat_key : prompt_key);
+     sos_startup_phase("guest entry");
+     start_stall_watchdog();
+     runtime_stall_watch_start();
+diff --git a/src/runtime.h b/src/runtime.h
+index 01a9a52..a248750 100644
+--- a/src/runtime.h
++++ b/src/runtime.h
+@@ -150,6 +150,8 @@ void runtime_redzone_after_fault(void *context);
+ int runtime_redzone_site(uintptr_t rip, uint64_t *site);
+ /* The start of the guest function holding image offset `offset`, from the red-zone analysis. */
+ int runtime_redzone_function(uint64_t offset, uint64_t *begin);
++/* 1 when `rip` is in a guest function that keeps data below rsp, or in a stub: writing below rsp there loses it. */
++int runtime_redzone_in_use(uintptr_t rip);
+ uintptr_t runtime_sema_resolve(const char *name);
+ uintptr_t runtime_fiber_resolve(const char *name);
+ void runtime_fiber_report(void);
+diff --git a/src/runtime_cheats.cpp b/src/runtime_cheats.cpp
+index 8226536..32ac07c 100644
+--- a/src/runtime_cheats.cpp
++++ b/src/runtime_cheats.cpp
+@@ -97,6 +97,7 @@ std::atomic<bool> used{false};
+ std::atomic<void (*)(int)> activity_sink{nullptr};
+ std::atomic<bool> any_available{false};
+ std::atomic<bool> online_locked{false};
++std::atomic<bool> gameplay_mod{false};
+ std::atomic<bool> settings_configured{false};  // the settings file asked for cheats, also while Online Play clears them
+ 
+ constexpr UnitId UnitOf(Toggle toggle) {
+@@ -1291,6 +1292,16 @@ void RedirectBindings(SosCheatBindings& b) {
+ 
+ extern "C" {
+ 
++void runtime_cheats_note_item(void) {
++    MarkUsed();
++    NoteActivity(SOS_CHEAT_ACTIVITY_ITEM);
++}
++
++void runtime_cheats_note_gameplay_mod(void) {
++    gameplay_mod.store(true);
++    MarkUsed();
++}
++
+ void runtime_cheats_set_online(int online) {
+     const std::lock_guard guard(lock);
+     online_locked.store(online != 0, std::memory_order_relaxed);
+@@ -1532,6 +1543,7 @@ int runtime_cheats_used(void) { return used.load() ? 1 : 0; }
+ void runtime_cheats_set_activity_sink(void (*sink)(int kind)) { activity_sink.store(sink, std::memory_order_release); }
+ 
+ int runtime_cheats_gameplay_active(void) {
++    if (gameplay_mod.load(std::memory_order_relaxed)) return 1;
+     for (int id = 0; id < kUnitCount; ++id) {
+         if (id != kWallet && units[id].active.load(std::memory_order_relaxed)) return 1;
+     }
+diff --git a/src/runtime_cheats.h b/src/runtime_cheats.h
+index b41fb90..3d51289 100644
+--- a/src/runtime_cheats.h
++++ b/src/runtime_cheats.h
+@@ -105,8 +105,12 @@ int runtime_cheats_available(void);
+ /* Every gameplay cheat turned On and every item action that added something, from any thread; the sink must not block. */
+ enum { SOS_CHEAT_ACTIVITY_ENABLED, SOS_CHEAT_ACTIVITY_ITEM };
+ void runtime_cheats_set_activity_sink(void (*sink)(int kind));
++/* Something else than a cheat, a mod, changed the save in play: recorded exactly like a cheat item. From any thread. */
++void runtime_cheats_note_item(void);
+ /* 1 while any gameplay cheat or multiplier takes effect now. */
+ int runtime_cheats_gameplay_active(void);
++/* A mod that changes how the game plays is on until the process ends: it counts as a gameplay cheat in effect. */
++void runtime_cheats_note_gameplay_mod(void);
+ /* 1 when the settings file this session started from turns any gameplay cheat On. */
+ int runtime_cheats_configured(void);
+ 
+diff --git a/src/runtime_mods.cpp b/src/runtime_mods.cpp
+new file mode 100644
+index 0000000..5a953e4
+--- /dev/null
++++ b/src/runtime_mods.cpp
+@@ -0,0 +1,294 @@
++#include "runtime_mods.h"
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <filesystem>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <string_view>
++#include <system_error>
++#include <thread>
++#include <vector>
++
++#ifdef _WIN32
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#endif
++
++#include "mods.h"
++#include "runtime_cheats.h"
++#include "sos_mod_api.h"
++#include "utf8.h"
++
++namespace {
++
++constexpr size_t kStubAlignment = 16;
++constexpr size_t kLineBytes = 1024;
++constexpr size_t kLines = 8192;  // a power of two; loading a save can bring thousands of lines at once
++constexpr size_t kMostNotices = 8;
++constexpr auto kNoticeGap = std::chrono::seconds(8);
++constexpr auto kWriterPause = std::chrono::milliseconds(20);
++
++// Everything a mod holds a pointer to: made before it starts and kept until the process ends.
++struct LoadedMod {
++    SosModHost host{};  // first, so a host is its LoadedMod
++    sos::Mod mod;
++    std::string folder;
++    std::vector<std::string> values;  // of mod.options
++};
++
++std::vector<std::unique_ptr<LoadedMod>> g_mods;
++std::string g_save_dir;
++
++// Lines and notices of the mods, written by one thread. Hooks run on the game's threads, which its garbage collector may stop
++// at any point, so putting one in takes no lock: a full queue drops the line.
++struct Line {
++    std::atomic<size_t> turn;
++    const LoadedMod* from;
++    bool notice;
++    char text[kLineBytes];
++};
++std::unique_ptr<Line[]> g_lines;
++std::atomic<size_t> g_next{0};
++std::atomic<uint32_t> g_dropped{0};
++std::mutex g_notice_mutex;
++std::deque<std::string> g_notices;
++
++const LoadedMod* ModOf(const SosModHost* host) { return reinterpret_cast<const LoadedMod*>(host); }
++
++void Put(const SosModHost* host, const char* text, bool notice) {
++    if (!host || !text || !g_lines) return;
++    size_t at = g_next.load(std::memory_order_relaxed);
++    for (;;) {
++        Line& line = g_lines[at & (kLines - 1)];
++        const auto ahead = static_cast<ptrdiff_t>(line.turn.load(std::memory_order_acquire) - at);
++        if (ahead < 0) {
++            g_dropped.fetch_add(1, std::memory_order_relaxed);
++            return;
++        }
++        if (ahead > 0) {
++            at = g_next.load(std::memory_order_relaxed);
++            continue;
++        }
++        if (!g_next.compare_exchange_weak(at, at + 1, std::memory_order_relaxed)) continue;
++        line.from = ModOf(host);
++        line.notice = notice;
++        const size_t length = strnlen(text, kLineBytes - 1);
++        std::memcpy(line.text, text, length);
++        line.text[length] = 0;
++        line.turn.store(at + 1, std::memory_order_release);
++        return;
++    }
++}
++
++void ShowNotice(std::string text) {
++    const std::scoped_lock lock{g_notice_mutex};
++    if (g_notices.size() < kMostNotices) g_notices.push_back(std::move(text));
++}
++
++void PrintLine(const LoadedMod& mod, std::string text) {
++    std::replace_if(text.begin(), text.end(), [](unsigned char c) { return c < 0x20; }, ' ');
++    std::printf("Mod %s: %s\n", mod.mod.id.c_str(), text.c_str());
++}
++
++void WriteLines() {
++    for (size_t head = 0;;) {
++        bool wrote = false;
++        for (;; ++head) {
++            Line& line = g_lines[head & (kLines - 1)];
++            if (line.turn.load(std::memory_order_acquire) != head + 1) break;
++            std::string text = line.text;
++            const LoadedMod& mod = *line.from;
++            const bool notice = line.notice;
++            line.turn.store(head + kLines, std::memory_order_release);
++            PrintLine(mod, notice ? "notice: " + text : text);
++            if (notice) ShowNotice(std::move(text));
++            wrote = true;
++        }
++        if (const uint32_t dropped = g_dropped.exchange(0, std::memory_order_relaxed)) {
++            std::printf("Mods: %u lines lost, the queue was full\n", dropped);
++            wrote = true;
++        }
++        if (wrote) std::fflush(stdout);
++        std::this_thread::sleep_for(kWriterPause);
++    }
++}
++
++const char* HostOption(const SosModHost* host, const char* key) {
++    if (!host || !key) return nullptr;
++    const LoadedMod& mod = *ModOf(host);
++    const sos::ModOption* option = mod.mod.FindOption(key);
++    return option ? mod.values[size_t(option - mod.mod.options.data())].c_str() : nullptr;
++}
++void HostLog(const SosModHost* host, const char* text) { Put(host, text, false); }
++void HostNotice(const SosModHost* host, const char* text) { Put(host, text, true); }
++void HostMarkModified(const SosModHost*) { runtime_cheats_note_item(); }
++
++size_t StubRoom(const sos::Mod& mod) { return (mod.stub_bytes + kStubAlignment - 1) / kStubAlignment * kStubAlignment; }
++
++// SOS_MODS=id,id turns exactly these on for one run, whatever the launcher saved (SOS_MODS=none: no mods).
++bool Asked(const char* list, const std::string& id) {
++    for (std::string_view rest(list); !rest.empty();) {
++        const size_t comma = rest.find(',');
++        if (rest.substr(0, comma) == id) return true;
++        rest = comma == std::string_view::npos ? std::string_view() : rest.substr(comma + 1);
++    }
++    return false;
++}
++
++void TurnOnlineOff() {
++#ifdef _WIN32
++    _putenv_s("SOS_ONLINE", "0");
++#else
++    setenv("SOS_ONLINE", "0", 1);
++#endif
++}
++
++void TurnedAway(const sos::Mod& mod, const std::string& problem) {
++    std::printf("Mods: %s is off: %s\n", mod.id.c_str(), problem.c_str());
++    ShowNotice(mod.name + " is off\n" + problem);
++}
++
++SosModStart LoadStart(const sos::Mod& mod, std::string& why) {
++#ifdef _WIN32
++    // Its own folder and the system's: never the current folder or PATH.
++    const HMODULE library = LoadLibraryExW(mod.library.c_str(), nullptr,
++                                           LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
++    if (!library) {
++        why = "its library could not be loaded, Windows error " + std::to_string(GetLastError());
++        return nullptr;
++    }
++    const auto start = reinterpret_cast<SosModStart>(reinterpret_cast<void*>(GetProcAddress(library, SOS_MOD_START_NAME)));
++    if (!start) why = "its library has no " SOS_MOD_START_NAME;
++    return start;
++#else
++    (void)mod;
++    why = "mods are available on Windows only";
++    return nullptr;
++#endif
++}
++
++} // namespace
++
++extern "C" size_t runtime_mods_select(const char* user_dir, const char* build_key, char* save_dir, size_t save_dir_size) {
++    const std::filesystem::path user = sos::PathFromUtf8(user_dir ? user_dir : "user");
++    const std::vector<sos::Mod> found = sos::FindMods(sos::ModsDirectory());
++    const sos::ModSettings settings(user);
++    const char* asked = std::getenv("SOS_MODS");
++    std::string own;  // the mods with saves of their own: each combination has its folder, so none meets saves made without it
++    for (const sos::Mod& mod : found) {
++        if (asked ? !Asked(asked, mod.id) : !settings.IsOn(mod.id)) continue;
++        std::string problem = mod.problem;
++        if (problem.empty() && !mod.Supports(build_key ? build_key : "")) problem = "It does not support this game version.";
++        if (!problem.empty()) {
++            TurnedAway(mod, problem);
++            continue;
++        }
++        auto loaded = std::make_unique<LoadedMod>();
++        loaded->mod = mod;
++        loaded->folder = sos::Utf8(mod.folder);
++        for (const sos::ModOption& option : mod.options) loaded->values.push_back(settings.Get(mod, option));
++        if (mod.own_saves) own += (own.empty() ? "" : "+") + mod.id;
++        g_mods.push_back(std::move(loaded));
++    }
++    // SOS_MOD_SAVES=user keeps the saves in the user folder, for a run that already has a folder of its own (--user).
++    const char* saves = std::getenv("SOS_MOD_SAVES");
++    if (!own.empty() && !(saves && std::strcmp(saves, "user") == 0)) {
++        const std::filesystem::path folder = user / "mods" / own;
++        std::error_code error;
++        std::filesystem::create_directories(folder, error);
++        const std::string text = sos::Utf8(folder);
++        if (error || text.size() >= save_dir_size) {
++            // Never on the normal saves.
++            std::erase_if(g_mods, [](const std::unique_ptr<LoadedMod>& loaded) {
++                if (loaded->mod.own_saves) TurnedAway(loaded->mod, "Its save folder could not be made.");
++                return loaded->mod.own_saves;
++            });
++        } else {
++            std::snprintf(save_dir, save_dir_size, "%s", text.c_str());
++        }
++    }
++    g_save_dir = save_dir;
++    size_t room = 0;
++    bool gameplay = false;
++    for (const std::unique_ptr<LoadedMod>& loaded : g_mods) {
++        room += StubRoom(loaded->mod);
++        gameplay = gameplay || loaded->mod.gameplay;
++    }
++    if (gameplay) TurnOnlineOff();
++    if (!g_mods.empty()) std::printf("Mods: %zu on, saves in %s%s\n", g_mods.size(), save_dir, gameplay ? ", Online Play off" : "");
++    return room;
++}
++
++extern "C" int runtime_mods_start(uint8_t* image, uint64_t size, const char* build_key, uint8_t* stubs, size_t stubs_size,
++                                  char* message, size_t message_size) {
++    if (g_mods.empty()) return 0;
++    g_lines = std::make_unique<Line[]>(kLines);
++    for (size_t i = 0; i < kLines; ++i) g_lines[i].turn.store(i, std::memory_order_relaxed);
++    std::thread(WriteLines).detach();
++    int on = 0;
++    size_t used = 0;
++    for (const std::unique_ptr<LoadedMod>& loaded : g_mods) {
++        const sos::Mod& mod = loaded->mod;
++        const size_t room = StubRoom(mod);
++        char text[512] = "";
++        std::string why;
++        int hooks = 0;
++        if (used + room > stubs_size) {
++            why = "no room for its hooks";
++        } else if (const SosModStart start = LoadStart(mod, why)) {
++            SosModHost& host = loaded->host;
++            host.api_version = SOS_MOD_API_VERSION;
++            host.struct_size = sizeof(SosModHost);
++            host.mod_id = mod.id.c_str();
++            host.port_version = SOS_PORT_VERSION;
++            host.build_key = build_key;
++            host.image = image;
++            host.image_size = size;
++            host.stubs = stubs + used;
++            host.stubs_size = mod.stub_bytes;
++            host.mod_dir = loaded->folder.c_str();
++            host.save_dir = g_save_dir.c_str();
++            host.option = HostOption;
++            host.log = HostLog;
++            host.notice = HostNotice;
++            host.mark_modified = HostMarkModified;
++            hooks = start(&host, text, sizeof(text));
++            text[sizeof(text) - 1] = 0;
++            why = text;
++        }
++        used += room;
++        std::printf("Mods: %s %s is %s: %s\n", mod.id.c_str(), mod.version.c_str(), hooks > 0 ? "on" : "off", why.c_str());
++        if (hooks < 0) {
++            std::snprintf(message, message_size, "The mod %s could not be undone: %s", mod.name.c_str(), why.c_str());
++            return -1;
++        }
++        if (hooks) {
++            ++on;
++            if (mod.gameplay) runtime_cheats_note_gameplay_mod();
++        } else ShowNotice(mod.name + " is off, this is the normal game\n" + why);
++    }
++    return on;
++}
++
++extern "C" int runtime_mods_take_notice(char* out, size_t size) {
++    static std::chrono::steady_clock::time_point next;
++    const auto now = std::chrono::steady_clock::now();
++    const std::scoped_lock lock{g_notice_mutex};
++    if (g_notices.empty() || now < next || !out || !size) return 0;
++    std::snprintf(out, size, "%s", g_notices.front().c_str());
++    g_notices.pop_front();
++    next = now + kNoticeGap;
++    return 1;
++}
+diff --git a/src/runtime_mods.h b/src/runtime_mods.h
+new file mode 100644
+index 0000000..a36d7cb
+--- /dev/null
++++ b/src/runtime_mods.h
+@@ -0,0 +1,23 @@
++/* Loads the mods the player turned on in the launcher (docs/MODS.md). With none on, nothing here touches the game. */
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Reads which mods are on, without loading them. Mods with saves of their own get a folder for them and for the
++ * trophies, which replaces `save_dir`; one that changes the gameplay turns online play off for this run. Returns the room their stubs need beside the image. */
++size_t runtime_mods_select(const char *user_dir, const char *build_key, char *save_dir, size_t save_dir_size);
++/* Loads and starts them, before guest execution and while the image is writable. Returns how many are on, or a negative number
++ * when one left the image changed and it must not run (`message` says which). */
++int runtime_mods_start(uint8_t *image, uint64_t size, const char *build_key, uint8_t *stubs, size_t stubs_size,
++                       char *message, size_t message_size);
++/* The next message of a mod for the player, for the overlay: 1 when there is one. */
++int runtime_mods_take_notice(char *out, size_t size);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/src/runtime_pad.c b/src/runtime_pad.c
+index 232be5b..f4168e9 100644
+--- a/src/runtime_pad.c
++++ b/src/runtime_pad.c
+@@ -392,8 +392,8 @@ static void sample_host(int slot, PadData *d) {
+  * tokens, re-read when it changes: button names (cross circle square triangle l1 r1 l2 r2 l3 r3
+  * options touchpad touchpad_left touchpad_right up down left right) are held while listed;
+  * touchpad defaults to a left-side click; lx= ly= rx= ry= (0..255) override
+- * the sticks. An empty file releases everything. */
+-static struct { uint32_t buttons; int stick[4]; int touch_side; } injected={0,{-1,-1,-1,-1},-1};
++ * the sticks; skip holds the Skip Dialogue shortcut. An empty file releases everything. */
++static struct { uint32_t buttons; int stick[4]; int touch_side, skip; } injected={0,{-1,-1,-1,-1},-1,0};
+ static int replay_armed;      /* 1 while a SOS_PAD_REPLAY recording plays, 2 once it ended */
+ static uint64_t replay_start; /* 0: (re)start at the next sample */
+ static void read_inject(void) {
+@@ -418,9 +418,11 @@ static void read_inject(void) {
+     static const char *sticks[]={"lx=","ly=","rx=","ry="};
+     injected.buttons=0;
+     injected.touch_side=-1;
++    injected.skip=0;
+     for (int i=0;i<4;++i) injected.stick[i]=-1;
+     char token[64];
+     while (fscanf(f,"%63s",token)==1) {
++        if (!strcmp(token,"skip")) injected.skip=1;
+         if (!strcmp(token,"replay") && replay_armed!=1) { replay_armed=1; replay_start=0; } /* SOS_PAD_REPLAY */
+         if (!strcmp(token,"touchpad_left") || !strcmp(token,"touchpad_right")) {
+             injected.buttons|=BTN_TOUCHPAD;
+@@ -534,6 +536,7 @@ static uint32_t list_buttons(void) {
+ /* Skip Dialogue's own key and button (RUNTIME_SKIP_FROM_*), read before the game's PS4 mapping. A key shared with a menu
+  * belongs to the menu. */
+ static int skip_dialogue_held(void) {
++    if (injected.skip) return 1;
+     const int key=keys.scancode[SOS_KEY_HOTKEY_SKIP_DIALOGUE];
+     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
+     if (k && key>SDL_SCANCODE_UNKNOWN && key!=keys.scancode[SOS_KEY_HOTKEY_CHEATS_MENU] &&
+diff --git a/src/runtime_redzone.c b/src/runtime_redzone.c
+index 92ea9b4..0b0bac5 100644
+--- a/src/runtime_redzone.c
++++ b/src/runtime_redzone.c
+@@ -681,23 +681,40 @@ static double elapsed_ms(LARGE_INTEGER from) {
+ }
+ 
+ static uint32_t *rz_starts;
++static unsigned char *rz_start_red;
+ static size_t rz_start_count;
+ static void keep_function_starts(const RzaImage *analysis) {
+     free(rz_starts);
++    free(rz_start_red);
+     rz_start_count = 0;
+     rz_starts = malloc((analysis->count ? analysis->count : 1) * sizeof(*rz_starts));
+-    for (size_t i = 0; rz_starts && i < analysis->count; ++i) rz_starts[rz_start_count++] = analysis->functions[i].begin;
++    rz_start_red = malloc(analysis->count ? analysis->count : 1);
++    for (size_t i = 0; rz_starts && rz_start_red && i < analysis->count; ++i) {
++        rz_start_red[rz_start_count] = (analysis->functions[i].flags & RZA_RED) != 0;
++        rz_starts[rz_start_count++] = analysis->functions[i].begin;
++    }
+ }
+-int runtime_redzone_function(uint64_t offset, uint64_t *begin) {
++static size_t functions_up_to(uint64_t offset) {
+     size_t lo = 0, hi = rz_start_count;
+     while (lo < hi) {
+         const size_t mid = lo + (hi - lo) / 2;
+         if (rz_starts[mid] <= offset) lo = mid + 1; else hi = mid;
+     }
+-    if (!lo) return 0;
+-    *begin = rz_starts[lo - 1];
++    return lo;
++}
++int runtime_redzone_function(uint64_t offset, uint64_t *begin) {
++    const size_t n = functions_up_to(offset);
++    if (!n) return 0;
++    *begin = rz_starts[n - 1];
+     return 1;
+ }
++/* Windows writes the frame of an interruption (a user APC) directly below rsp too, at any instruction. */
++int runtime_redzone_in_use(uintptr_t rip) {
++    if (in_stubs(rip)) return 1;
++    if (!rz_image || rip - (uintptr_t)rz_image >= rz_size) return 0;
++    const size_t n = functions_up_to(rip - (uintptr_t)rz_image);
++    return n && rz_start_red[n - 1];
++}
+ 
+ uint64_t runtime_redzone_install(unsigned char *image, uint64_t size, const uint64_t *segs, uint64_t nseg) {
+     const char *env = getenv("SOS_RED_ZONE");
+diff --git a/src/runtime_signal.c b/src/runtime_signal.c
+index 66f97f4..c5cdd13 100644
+--- a/src/runtime_signal.c
++++ b/src/runtime_signal.c
+@@ -256,11 +256,38 @@ static void NTAPI apc_entry(PVOID a, PVOID b, PVOID c, PCONTEXT context) {
+     __atomic_add_fetch(&apcs_entered, 1, __ATOMIC_RELAXED);
+     dispatch_pending(context, 1);
+ }
++/* Windows writes the APC's frame directly below rsp, where a guest leaf function may keep data (the red zone). So the
++ * thread is held while its place is checked, and left alone inside such a function: the pump tries again. A thread that
++ * stays there for a second is interrupted anyway. The lock keeps two threads from suspending each other. */
++#define RED_ZONE_PATIENCE_MS 1000
++static SRWLOCK hold_lock = SRWLOCK_INIT;
++static uint64_t deferred_since;
++static unsigned apcs_deferred, apcs_forced;
++static int may_interrupt(HANDLE thread) {
++    CONTEXT context;
++    context.ContextFlags = CONTEXT_CONTROL;
++    if (!GetThreadContext(thread, &context) || !runtime_redzone_in_use((uintptr_t)context.Rip)) return 1;
++    const uint64_t now = GetTickCount64(), since = __atomic_load_n(&deferred_since, __ATOMIC_RELAXED);
++    if (since && now - since > RED_ZONE_PATIENCE_MS) {
++        __atomic_add_fetch(&apcs_forced, 1, __ATOMIC_RELAXED);
++        return 1;
++    }
++    if (!since) __atomic_store_n(&deferred_since, now, __ATOMIC_RELAXED);
++    __atomic_add_fetch(&apcs_deferred, 1, __ATOMIC_RELAXED);
++    return 0;
++}
+ static LONG queue_apc(void *native) {
+     static QueueApcEx queue;
+     if (!queue) queue = (QueueApcEx)(void *)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueueApcThreadEx");
+-    const LONG status = queue ? queue(native, (HANDLE)(uintptr_t)1 /* special user APC */, (PVOID)apc_entry, NULL, NULL, NULL)
++    AcquireSRWLockExclusive(&hold_lock);
++    const int held = SuspendThread(native) != (DWORD)-1;
++    const int now = !held || may_interrupt(native);
++    const LONG status = !now ? 0
++                      : queue ? queue(native, (HANDLE)(uintptr_t)1 /* special user APC */, (PVOID)apc_entry, NULL, NULL, NULL)
+                               : (LONG)0xC0000002;
++    if (held) ResumeThread(native);
++    ReleaseSRWLockExclusive(&hold_lock);
++    if (!now) return 0;
+     __atomic_add_fetch(status ? &apc_failures : &apcs_queued, 1, __ATOMIC_RELAXED);
+     return status;
+ }
+@@ -322,13 +349,26 @@ static int pump_visit(RuntimeThreadSignals *t, void *native) {
+ /* Interrupts threads with undelivered signals until each reaches a delivery point. */
+ static void *pump_main(void *unused) {
+     (void)unused;
++#ifdef _WIN32
++    unsigned next_report = 1;
++#endif
+     for (;;) {
+         pthread_mutex_lock(&pump_lock);
+         while (!__atomic_load_n(&undelivered, __ATOMIC_RELAXED)) pthread_cond_wait(&pump_wake, &pump_lock);
+         pthread_mutex_unlock(&pump_lock);
+         const struct timespec period = {0, 1000000};
+         nanosleep(&period, NULL);
++#ifdef _WIN32
++        const unsigned deferred = __atomic_load_n(&apcs_deferred, __ATOMIC_RELAXED);
+         runtime_thread_signal_scan(pump_visit);
++        if (deferred == __atomic_load_n(&apcs_deferred, __ATOMIC_RELAXED)) __atomic_store_n(&deferred_since, 0, __ATOMIC_RELAXED);
++        if (deferred >= next_report) {
++            printf("Signals: %u interruptions waited for a function that keeps data below rsp\n", deferred);
++            next_report = deferred * 10;
++        }
++#else
++        runtime_thread_signal_scan(pump_visit);
++#endif
+     }
+     return NULL;
+ }
+@@ -537,5 +577,9 @@ void runtime_signal_diag_dump(void) {
+            __atomic_load_n(&apc_failures, __ATOMIC_RELAXED), __atomic_load_n(&apcs_entered, __ATOMIC_RELAXED),
+            __atomic_load_n(&apcs_in_host, __ATOMIC_RELAXED), __atomic_load_n(&dispatched, __ATOMIC_RELAXED),
+            __atomic_load_n(&returned, __ATOMIC_RELAXED));
++#ifdef _WIN32
++    printf("BootDiag: signals: interruptions put off for data below rsp %u, forced %u\n",
++           __atomic_load_n(&apcs_deferred, __ATOMIC_RELAXED), __atomic_load_n(&apcs_forced, __ATOMIC_RELAXED));
++#endif
+ }
+ uintptr_t runtime_signal_resolve(const char *name) { return RUNTIME_LOOKUP(exports, name); }
+diff --git a/src/sos_mod_api.h b/src/sos_mod_api.h
+new file mode 100644
+index 0000000..ef96393
+--- /dev/null
++++ b/src/sos_mod_api.h
+@@ -0,0 +1,59 @@
++/* What a mod's library sees of the port (docs/MODS.md). C only, no dependencies: copy this file into the mod.
++ *
++ * A mod is a folder mods\<id>\ next to the game with a mod.json and a library that exports sos_mod_start. The game calls it
++ * once, on the main thread, after the game image is loaded and before any of the game's code runs. The image is still
++ * writable then, so this is the only moment to place hooks. */
++#ifndef SOS_MOD_API_H
++#define SOS_MOD_API_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Goes up only when an older mod would no longer work. New fields are added at the end of SosModHost without raising it: a mod
++ * that uses one checks struct_size first. */
++#define SOS_MOD_API_VERSION 1
++
++/* Valid until the process ends. Every function may be called from any thread, hooks included: none of them waits. */
++typedef struct SosModHost {
++    uint32_t api_version;
++    uint32_t struct_size;
++    const char *mod_id;
++    const char *port_version;
++    const char *build_key;    /* "CUSA57767-1.00" or "CUSA57767-1.01" */
++    uint8_t *image;           /* the game's code and data, writable during sos_mod_start only */
++    uint64_t image_size;
++    uint8_t *stubs;           /* "stub_bytes" of mod.json, zeroed, 16-byte aligned, within reach of a rel32 jump from the image; */
++    uint64_t stubs_size;      /* executable and read-only once sos_mod_start has returned */
++    const char *mod_dir;      /* the mod's folder, UTF-8 */
++    const char *save_dir;     /* the folder that holds this run's saves, UTF-8 */
++    /* The value of an option of mod.json: what the player chose, or its default. NULL for a key that mod.json does not have. */
++    const char *(*option)(const struct SosModHost *host, const char *key);
++    /* A line in the run log. */
++    void (*log)(const struct SosModHost *host, const char *text);
++    /* A message for the player, on the screen for a few seconds. */
++    void (*notice)(const struct SosModHost *host, const char *text);
++    /* The save in play is no longer clean, exactly as after using a cheat. With a "gameplay": true mod on, every save
++     * that is written is marked anyway. */
++    void (*mark_modified)(const struct SosModHost *host);
++} SosModHost;
++
++/* Returns a positive number when the mod is on, usually its number of hooks; 0 when it stays off and the image is unchanged;
++ * a negative number when the image was changed and could not be put back, and the game must not run. `message` gets one line for
++ * the log: what is on, or why not. It must not let a C++ exception out. */
++typedef int (*SosModStart)(const SosModHost *host, char *message, size_t message_size);
++
++#define SOS_MOD_START_NAME "sos_mod_start"
++#ifdef _WIN32
++#define SOS_MOD_EXPORT __declspec(dllexport)
++#else
++#define SOS_MOD_EXPORT __attribute__((visibility("default")))
++#endif
++
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/tests/example_mod.c b/tests/example_mod.c
+new file mode 100644
+index 0000000..1e7904a
+--- /dev/null
++++ b/tests/example_mod.c
+@@ -0,0 +1,22 @@
++/* The smallest mod there is, used by mods_tests.cpp and as the example of docs/MODS.md. It changes nothing in the game: it says
++ * hello in the log and on the screen. EXAMPLE_RESULT and EXAMPLE_NO_START make the broken ones of the test. */
++#include <stdio.h>
++
++#include "sos_mod_api.h"
++
++#ifndef EXAMPLE_RESULT
++#define EXAMPLE_RESULT 1
++#endif
++
++#ifndef EXAMPLE_NO_START
++SOS_MOD_EXPORT int sos_mod_start(const SosModHost *host, char *message, size_t message_size) {
++    if (host->api_version != SOS_MOD_API_VERSION) return 0;
++    const char *greeting = host->option(host, "greeting");
++    host->log(host, greeting ? greeting : "no greeting");
++    host->notice(host, "The example mod is on");
++    snprintf(message, message_size, "saying %s in %s", greeting ? greeting : "nothing", host->build_key);
++    return EXAMPLE_RESULT;
++}
++#else
++SOS_MOD_EXPORT int something_else(void) { return 0; }
++#endif
+diff --git a/tests/feature_coverage.json b/tests/feature_coverage.json
+index 5367ed4..dd3c726 100644
+--- a/tests/feature_coverage.json
++++ b/tests/feature_coverage.json
+@@ -12,6 +12,7 @@
+   {"id": "jump-height", "name": "Jump Height", "area": "cheats", "platforms": ["windows", "linux", "android"], "sources": ["src/runtime_cheats.cpp"], "settings": ["cheat_jump_height"], "cheats": ["JumpHeight"], "tests": {"windows": ["cheats", "native-hooks"], "linux": ["cheats", "native-hooks"], "android": [], "fex": ["cheats", "hook-execution"]}, "evidence": [["tests/cheats_tests.cpp", "Jump: only the player"]], "manual": "The effect is proven on the game's own code with synthetic objects; how it plays in a real scene is seen only in the game."},
+   {"id": "add-blood-orbs", "name": "Add Blood Orbs", "area": "cheats", "platforms": ["windows", "linux", "android"], "sources": ["src/runtime_cheats.cpp"], "cheats": ["AddBloodOrbs"], "tests": {"windows": ["cheats", "native-hooks"], "linux": ["cheats", "native-hooks"], "android": [], "fex": ["cheats", "hook-execution"]}, "evidence": [["tests/cheats_tests.cpp", "Blood Orbs"]], "manual": "The effect is proven on the game's own code with synthetic objects; how it plays in a real scene is seen only in the game."},
+   {"id": "add-upgrade-materials", "name": "Add Upgrade Materials", "area": "cheats", "platforms": ["windows", "linux", "android"], "sources": ["src/runtime_cheats.cpp"], "cheats": ["AddUpgradeMaterials"], "tests": {"windows": ["cheats", "native-hooks"], "linux": ["cheats", "native-hooks"], "android": [], "fex": ["cheats", "hook-execution"]}, "evidence": [["tests/cheats_tests.cpp", "Upgrade Materials"]], "manual": "The effect is proven on the game's own code with synthetic objects; how it plays in a real scene is seen only in the game."},
++  {"id": "mods", "name": "Mods: mod.json, saved choices, loading, own saves and refusal", "area": "mods", "platforms": ["windows"], "sources": ["src/runtime_mods.cpp"], "pages": ["kMods"], "tests": {"windows": ["mods"], "linux": [], "android": [], "fex": []}, "evidence": [["tests/mods_tests.cpp", "it has its own save folder"]], "manual": "The page and a mod that hooks the game are seen only in the launcher and the game."},
+   {"id": "cheats-engine", "name": "Cheats: installation, menu, session overrides and online lockout", "area": "cheats", "platforms": ["windows", "linux", "android"], "sources": ["src/runtime_cheats.cpp", "src/sos_cheat_patch.c"], "hooks": ["Cheats"], "installers": ["runtime_cheats_install"], "settings": ["hotkey_cheats_menu"], "pages": ["kCheats"], "tests": {"windows": ["cheats", "native-hooks", "runtime-settings"], "linux": ["cheats", "native-hooks"], "android": [], "fex": ["cheats", "hooks", "hook-execution"]}, "evidence": [["tests/cheats_tests.cpp", "online lockout starts from a multiplier"]]},
+   {"id": "native-hooks", "name": "Detour engine and execution of every native hook", "area": "runtime", "platforms": ["windows", "linux", "android"], "sources": ["src/sos_cheat_patch.c"], "tests": {"windows": ["native-hooks"], "linux": ["native-hooks"], "android": [], "fex": ["hooks", "hook-execution"]}, "evidence": [["tests/hook_engine_tests.c", "a thread ran the old code after a toggle"]]},
+   {"id": "skip-dialogue", "name": "Skip Dialogue and Cutscene Fast Forward", "area": "gameplay", "platforms": ["windows", "linux", "android"], "sources": ["src/sos_skip_dialogue.c"], "hooks": ["Skip Dialogue"], "installers": ["sos_skip_dialogue_install"], "settings": ["skip_dialogue", "hotkey_skip_dialogue", "gamepad_skip_dialogue"], "tests": {"windows": ["skip-dialogue", "native-hooks"], "linux": ["skip-dialogue", "skip-dialogue-pads", "native-hooks"], "android": ["skip-dialogue"], "fex": ["skip-dialogue", "hook-execution"]}, "evidence": [["tests/skip_dialogue_tests.c", "clicks == 1"]], "limits": "Decided when the game starts: a change in the launcher applies to the next start.", "manual": "One spoken line and one skippable cinematic in the game, by physical pad and by the on-screen controller."},
+diff --git a/tests/launcher_tests.cpp b/tests/launcher_tests.cpp
+index 77a6817..f9476f5 100644
+--- a/tests/launcher_tests.cpp
++++ b/tests/launcher_tests.cpp
+@@ -87,15 +87,16 @@ std::string Relative(const fs::path& path) { return path.lexically_relative(kRoo
+ 
+ void TestPages() {
+     const std::vector<std::string> expected = {"Play",     "Display",  "Graphics", "Gameplay",   "Online", "Leaderboards",
+-                                               "Cheats",   "Controls", "Trophies", "Bug Report", "About"};
++                                               "Cheats",   "Mods",     "Controls", "Trophies",   "Bug Report", "About"};
+     std::vector<std::string> actual;
+     for (const PageId page : kPageOrder) {
+         actual.emplace_back(PageName(page));
+     }
+     Check(actual == expected,
+-          "page order is Play, Display, Graphics, Gameplay, Online, Leaderboards, Cheats, Controls, Trophies, Bug Report, About");
++          "page order is Play, Display, Graphics, Gameplay, Online, Leaderboards, Cheats, Mods, Controls, Trophies, Bug Report, About");
+     Check(std::count(actual.begin(), actual.end(), "Online") == 1, "Online page present");
+     Check(std::count(actual.begin(), actual.end(), "Cheats") == 1, "Cheats page present");
++    Check(std::count(actual.begin(), actual.end(), "Mods") == 1, "Mods page present");
+     Check(std::count(actual.begin(), actual.end(), "Bug Report") == 1, "Bug Report page present");
+     Check(std::count(actual.begin(), actual.end(), "Trophies") == 1, "Trophies page present");
+ }
+diff --git a/tests/mods_tests.cpp b/tests/mods_tests.cpp
+new file mode 100644
+index 0000000..299e1a4
+--- /dev/null
++++ b/tests/mods_tests.cpp
+@@ -0,0 +1,245 @@
++// The mod loader without the game: mod.json files good and bad, the saved choices, and the runtime starting real libraries
++// built from example_mod.c. Run by tools\test_mods.ps1 as: mods_tests FOLDER LIBRARY RESULT0 RESULTNEGATIVE NOSTART
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <iterator>
++#include <string>
++#include <thread>
++#include <vector>
++
++#include "mods.h"
++#include "paths.h"
++#include "runtime_mods.h"
++#include "utf8.h"
++
++namespace fs = std::filesystem;
++
++static int checks = 0, failures = 0;
++static int marked = 0;
++static fs::path executable_folder;
++
++static void Check(bool ok, const std::string& what) {
++    ++checks;
++    if (!ok) ++failures, std::printf("FAILED: %s\n", what.c_str());
++}
++
++extern "C" void runtime_cheats_note_item(void) {}
++extern "C" void runtime_cheats_note_gameplay_mod(void) { ++marked; }
++bool sos::ExecutableDirectory(fs::path& directory) {
++    directory = executable_folder;
++    return true;
++}
++
++static void Write(const fs::path& file, const std::string& text) {
++    fs::create_directories(file.parent_path());
++    std::ofstream(file, std::ios::binary) << text;
++}
++
++static std::string Json(const std::string& id, const std::string& library, const std::string& more) {
++    return "{\"api\":1,\"id\":\"" + id + "\",\"name\":\"Name of " + id + "\",\"version\":\"1.2\",\"library\":\"" + library +
++           "\",\"builds\":[\"CUSA57767-1.01\"]" + more + "}";
++}
++
++static const sos::Mod* Find(const std::vector<sos::Mod>& mods, const std::string& id) {
++    for (const sos::Mod& mod : mods) {
++        if (mod.id == id) return &mod;
++    }
++    return nullptr;
++}
++
++static void TestList(const fs::path& root) {
++    const fs::path mods = root / "list" / "mods";
++    Write(root / "list" / "outside.dll", "x");
++    const auto add = [&](const std::string& folder, const std::string& json) {
++        Write(mods / folder / "a.dll", "x");
++        Write(mods / folder / "mod.json", json);
++    };
++    add("good", Json("good", "a.dll", R"(,"stub_bytes":100,"gameplay":false,"options":[
++        {"key":"t","type":"toggle","label":"T","default":true},
++        {"key":"n","type":"number","label":"N","default":5,"min":1,"max":9},
++        {"key":"c","type":"choice","label":"C","default":"b","choices":[{"value":"a","label":"A"},{"value":"b","label":"B"}]},
++        {"key":"s","type":"text","label":"S"},{"key":"p","type":"password","label":"P"}])"));
++    add("other_id", Json("good", "a.dll", ""));
++    add("Upper", Json("Upper", "a.dll", ""));
++    add("newer", R"({"api":2,"id":"newer","library":"a.dll","builds":["CUSA57767-1.01"]})");
++    add("broken", "{");
++    add("list", "[]");
++    add("no_library", Json("no_library", "b.dll", ""));
++    add("up", Json("up", "../../outside.dll", ""));
++    add("full_path", Json("full_path", (root / "list" / "outside.dll").generic_string(), ""));
++    add("itself", Json("itself", ".", ""));
++    add("empty_library", Json("empty_library", "", ""));
++    add("much", Json("much", "a.dll", ",\"stub_bytes\":99999999"));
++    add("less", Json("less", "a.dll", ",\"stub_bytes\":-1"));
++    add("no_builds", R"({"api":1,"id":"no_builds","library":"a.dll"})");
++    for (const char* option : {R"({"key":"x","type":"text"})", R"({"key":"X","type":"text","label":"X"})", R"({"key":"x","type":"color","label":"X"})",
++                               R"({"key":"x","type":"number","label":"X","default":5})", R"({"key":"x","type":"number","label":"X","default":50,"min":1,"max":9})",
++                               R"({"key":"x","type":"choice","label":"X","default":"a"})", R"({"key":"x","type":"toggle","label":"X","default":"yes"})",
++                               R"({"key":"x","type":"text","label":"X"},{"key":"x","type":"text","label":"X"})"}) {
++        static int n = 0;
++        const std::string id = "option" + std::to_string(n++);
++        add(id, Json(id, "a.dll", std::string(",\"options\":[") + option + "]"));
++    }
++    fs::create_directories(mods / "no_json");
++    Write(mods / "a_file", "x");
++
++    const std::vector<sos::Mod> found = sos::FindMods(mods);
++    Check(found.size() == 22, "every folder with a mod.json is listed: " + std::to_string(found.size()));
++    for (const sos::Mod& mod : found) Check(mod.problem.empty() == (mod.id == "good"), mod.id + " is refused with a reason: " + mod.problem);
++    Check(!Find(found, "no_json") && sos::FindMods(root / "nowhere").empty(), "folders without a mod.json and a missing mods folder");
++    const sos::Mod* good = Find(found, "good");
++    if (!good) return Check(false, "the good mod is found");
++    Check(good->name == "Name of good" && good->version == "1.2" && good->stub_bytes == 100 && !good->gameplay && good->options.size() == 5, "the fields of mod.json");
++    Check(good->Supports("CUSA57767-1.01") && !good->Supports("CUSA57767-1.00") && !good->Supports(""), "the supported builds");
++    Check(Find(found, "no_builds")->gameplay && Find(found, "no_builds")->own_saves && !good->own_saves, "a mod that does not say it is harmless is a gameplay mod with its own saves");
++
++    const fs::path user = root / "list" / fs::path(u8"us\u00e9r");
++    sos::ModSettings settings(user);
++    const auto value = [&](const sos::ModSettings& from, const char* key) { return from.Get(*good, *good->FindOption(key)); };
++    Check(!settings.IsOn("good") && value(settings, "t") == "1" && value(settings, "n") == "5" && value(settings, "c") == "b" && value(settings, "s").empty(), "everything is off and on its default at first");
++    const std::string secret = "a \"b\" # c = \\ \xC3\xA9";
++    settings.SetOn(*good, true);
++    settings.Set(*good, *good->FindOption("p"), secret);
++    settings.Set(*good, *good->FindOption("n"), "10");
++    settings.Set(*good, *good->FindOption("c"), "a");
++    Check(settings.Save(), "the choices are saved");
++    const sos::ModSettings again(user);
++    Check(again.IsOn("good") && value(again, "p") == secret && value(again, "c") == "a", "and read back, whatever the text holds");
++    Check(value(again, "n") == "5", "a value outside its limits is the default");
++    Write(user / "mods.json", "{\"good\":7,\"x\":{\"on\":\"yes\",\"options\":[1]}}");
++    const sos::ModSettings damaged(user);
++    Check(!damaged.IsOn("good") && !damaged.IsOn("x") && value(damaged, "n") == "5", "a damaged file turns nothing on");
++
++    sos::Mod one, two;
++    one.id = "one", two.id = "two";
++    settings.SetOn(one, true), settings.SetOn(two, true), settings.SetOn(*good, false);
++    Check(settings.IsOn("one") && settings.IsOn("two") && !settings.IsOn("good"), "each mod has its own switch");
++}
++
++struct Run {
++    size_t room = 0;
++    int on = 0;
++    std::string save_dir, message;
++    std::vector<std::string> notices;
++    bool image_same = false;
++};
++
++// Each run needs a process of its own, as in the game: this one is started again with the name of the case.
++static Run Start(const fs::path& user) {
++    Run run;
++    char save_dir[4200], message[600] = "";
++    std::snprintf(save_dir, sizeof(save_dir), "%s", sos::Utf8(user).c_str());
++    run.room = runtime_mods_select(sos::Utf8(user).c_str(), "CUSA57767-1.01", save_dir, sizeof(save_dir));
++    run.save_dir = save_dir;
++    std::vector<uint8_t> image(4096, 0x90), stubs(run.room + 1);
++    run.on = runtime_mods_start(image.data(), image.size(), "CUSA57767-1.01", stubs.data(), run.room, message, sizeof(message));
++    run.message = message;
++    run.image_same = image == std::vector<uint8_t>(4096, 0x90);
++    std::this_thread::sleep_for(std::chrono::milliseconds(200));
++    char text[512];
++    if (runtime_mods_take_notice(text, sizeof(text))) run.notices.push_back(text);
++    if (runtime_mods_take_notice(text, sizeof(text))) run.notices.push_back(text);
++    std::fflush(stdout);
++    return run;
++}
++
++static int RunCase(const std::string& name, const fs::path& root, const std::vector<fs::path>& libraries) {
++    executable_folder = root / name;
++    const fs::path user = executable_folder / "user";
++    const auto install = [&](const std::string& id, const fs::path& library, const std::string& more) {
++        fs::create_directories(executable_folder / "mods" / id);
++        fs::copy_file(library, executable_folder / "mods" / id / "a.dll");
++        Write(executable_folder / "mods" / id / "mod.json", Json(id, "a.dll", more));
++    };
++    const std::string greeting = R"(,"stub_bytes":20,"options":[{"key":"greeting","type":"text","label":"G","default":"hello"}])";
++    const std::string normal = sos::Utf8(user), own = sos::Utf8(user / "mods" / "a");
++    const auto offline = [] { const char* value = std::getenv("SOS_ONLINE"); return value && std::strcmp(value, "0") == 0; };
++    if (name == "none") {
++        install("a", libraries[0], greeting);
++        const Run run = Start(user);
++        Check(run.room == 0 && run.on == 0 && run.save_dir == normal && run.notices.empty() && !offline() && marked == 0, "an installed mod that is off does nothing");
++    } else if (name == "gameplay") {
++        install("a", libraries[0], greeting);
++        Write(user / "mods.json", R"({"a":{"on":true,"options":{"greeting":"good day"}}})");
++        const Run run = Start(user);
++        Check(run.room == 32 && run.on == 1 && offline(), "a gameplay mod is on, with its room, and online is off");
++        Check(run.save_dir == own && fs::is_directory(user / "mods" / "a") && marked == 1, "it has its own save folder, and those saves are marked");
++        Check(run.notices.size() == 1 && run.notices[0] == "The example mod is on", "its message reaches the player, one at a time");
++    } else if (name == "harmless") {
++        install("a", libraries[0], greeting + ",\"gameplay\":false");
++        Write(user / "mods.json", R"({"a":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.on == 1 && !offline() && run.save_dir == normal && marked == 0, "a mod that is no gameplay mod uses the normal saves, unmarked, and leaves online alone");
++    } else if (name == "two") {
++        install("a", libraries[0], greeting);
++        install("b", libraries[0], greeting);
++        install("c", libraries[0], greeting + ",\"gameplay\":false");
++        Write(user / "mods.json", R"({"a":{"on":true},"b":{"on":true},"c":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.on == 3 && run.room == 96 && marked == 2 && offline(), "three mods are on together");
++        Check(run.save_dir == sos::Utf8(user / "mods" / "a+b") && fs::is_directory(user / "mods" / "a+b"), "two with saves of their own have a folder for the pair");
++    } else if (name == "shared") {
++        install("a", libraries[0], greeting + ",\"own_saves\":false");
++        Write(user / "mods.json", R"({"a":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.on == 1 && offline() && run.save_dir == normal && marked == 1, "a gameplay mod can use the normal saves, marked");
++    } else if (name == "mixed") {
++        install("a", libraries[0], greeting);
++        install("b", libraries[0], greeting + ",\"own_saves\":false");
++        install("c", libraries[0], greeting + ",\"gameplay\":false,\"own_saves\":true");
++        Write(user / "mods.json", R"({"a":{"on":true},"b":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.on == 2 && run.save_dir == own && marked == 2, "a mod without saves of its own joins those of the other");
++    } else if (name == "no_folder") {
++        install("a", libraries[0], greeting);
++        install("b", libraries[0], greeting + ",\"own_saves\":false");
++        Write(user / "mods.json", R"({"a":{"on":true},"b":{"on":true}})");
++        Write(user / "mods", "a file in the way");
++        const Run run = Start(user);
++        Check(run.on == 1 && run.room == 32 && run.save_dir == normal && !run.notices.empty() && run.notices[0].starts_with("Name of a is off"), "without its folder a mod never runs on the normal saves");
++    } else if (name == "asked") {
++        install("a", libraries[0], greeting);
++        install("c", libraries[0], greeting + ",\"gameplay\":false");
++        Write(user / "mods.json", R"({"c":{"on":true}})");
++        _putenv_s("SOS_MODS", "x,a");
++        _putenv_s("SOS_MOD_SAVES", "user");
++        const Run run = Start(user);
++        Check(run.on == 1 && run.save_dir == normal && marked == 1, "SOS_MODS and SOS_MOD_SAVES replace the saved choices");
++    } else if (name == "off" || name == "no_start" || name == "no_library") {
++        install("a", libraries[name == "off" ? 1 : 3], greeting);
++        if (name == "no_library") Write(executable_folder / "mods" / "a" / "a.dll", "not a library");
++        Write(user / "mods.json", R"({"a":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.on == 0 && run.image_same && !run.notices.empty() && run.save_dir == own, "a mod that does not start leaves the game as it is: " + name);
++    } else if (name == "build") {
++        install("a", libraries[0], "");
++        Write(executable_folder / "mods" / "a" / "mod.json", R"({"api":1,"id":"a","library":"a.dll","builds":["CUSA57767-1.00"]})");
++        Write(user / "mods.json", R"({"a":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.room == 0 && run.on == 0 && run.save_dir == normal && !offline() && run.notices.size() == 1, "a mod for another game version is not loaded");
++    } else if (name == "negative") {
++        install("a", libraries[2], greeting);
++        Write(user / "mods.json", R"({"a":{"on":true}})");
++        const Run run = Start(user);
++        Check(run.on < 0 && run.message.find("Name of a") != std::string::npos, "a mod that could not undo its change stops the game, by name");
++    } else {
++        Check(false, "unknown case " + name);
++    }
++    std::printf("%s: %d checks, %d failures\n", name.c_str(), checks, failures);
++    std::fflush(stdout);
++    std::_Exit(failures != 0);
++}
++
++int main(int argc, char** argv) {
++    if (argc < 6) return 2;
++    const fs::path root = argv[1];
++    const std::vector<fs::path> libraries(argv + 2, argv + 6);
++    if (argc > 6) return RunCase(argv[6], root, libraries);
++    TestList(root);
++    std::printf("%d checks, %d failures\n", checks, failures);
++    return failures != 0;
++}
+diff --git a/tests/online_overlay_tests.cpp b/tests/online_overlay_tests.cpp
+index d7403ae..2ae63ec 100644
+--- a/tests/online_overlay_tests.cpp
++++ b/tests/online_overlay_tests.cpp
+@@ -26,6 +26,7 @@ namespace {
+ SosPitOnlineState pit_state = SOS_PIT_INACTIVE;
+ sos::online::Snapshot service_snapshot;
+ std::string pending_notice;
++std::string pending_mod_notice;
+ std::string invited_friend, accepted_invitation;
+ std::vector<std::string> declined_invitations, accepted_invitations;
+ int pad_kind = SOS_PAD_XBOX;
+@@ -182,6 +183,12 @@ int runtime_online_take_notice(char* out, unsigned size) {
+     pending_notice.clear();
+     return 1;
+ }
++int runtime_mods_take_notice(char* out, std::size_t size) {
++    if (pending_mod_notice.empty()) return 0;
++    std::snprintf(out, size, "%s", pending_mod_notice.c_str());
++    pending_mod_notice.clear();
++    return 1;
++}
+ }
+ 
+ bool runtime_online_has_invites() { return !service_snapshot.invites.empty(); }
+@@ -1056,6 +1063,14 @@ int RunOnlineOverlayTests() {
+           "a temporary invitation notice draws from an otherwise hidden overlay");
+     notice_until = 0;
+ 
++    pending_mod_notice = "Found: 50 Blood Orbs";
++    LogPresent();
++    Check(Visible() && notice_text == "Found: 50 Blood Orbs" && frame() > 0 && pending_mod_notice.empty(),
++          "a mod's message draws from an otherwise hidden overlay");
++    Check(notice_until > (std::chrono::steady_clock::now() + std::chrono::seconds(6)).time_since_epoch().count(),
++          "a mod's message stays long enough to read");
++    notice_until = 0;
++
+     sos_startup_overlay_begin(1);
+     const int startup_vertices = frame();
+     Check(Visible() && startup_vertices > 0, "the Skip Intro startup overlay still draws");
+diff --git a/tests/update_tests.cpp b/tests/update_tests.cpp
+index 23820c3..bf9090f 100644
+--- a/tests/update_tests.cpp
++++ b/tests/update_tests.cpp
+@@ -908,6 +908,7 @@ void TestPaths() {
+   CHECK(IsProtectedRelativePath("user/cache/CUSA57767/pipeline.bin"));
+   CHECK(IsProtectedRelativePath("content/foo"));
+   CHECK(IsProtectedRelativePath("screenshots/a.png"));
++  CHECK(IsProtectedRelativePath("mods/example/mod.json"));
+   CHECK(IsProtectedRelativePath("sons_of_sparta.ini"));
+   CHECK(IsProtectedRelativePath("keys.json"));
+   CHECK(IsProtectedRelativePath("CUSA57767/eboot.bin"));
+diff --git a/tools/test.ps1 b/tools/test.ps1
+index 4e6b6bc..9bb03a9 100644
+--- a/tools/test.ps1
++++ b/tools/test.ps1
+@@ -584,6 +584,7 @@ $steps = @(
+     @{ Name = 'launcher-renderer'; Scope = 'host'; Title = 'Launcher renderer and performance on the production headers in simulated time: Windows prefers Direct3D 11 with d3d11.dll and dxgi.dll pinned first and software always behind it (SOS_LAUNCHER_RENDERER=software forces software; an unpinnable or failing renderer is skipped, nothing is retried, the selection is logged once), the Dragon teardown gate (one named renderer creation, no module unload, teardown order, game window without SDL renderer), 60 Hz absolute-deadline pacing independent of the renderer (no drift over 10 minutes or 7 days, late frames and 2 s stalls never burst, a blocking present is not halved), minimized launcher draws nothing and wakes ten times a second with an immediate restore, telemetry (render Hz, build, submit, present, UI thread CPU, minimized share, sustained-fast and present stall detection, rate limits, bounded lines), the host wiring, host.cpp and launcher.cpp compiled with -Werror, and mutated copies that must fail'; Block = { Invoke-Helper 'test_launcher_renderer.ps1' 'host' } },
+     @{ Name = 'launcher-robustness'; Scope = 'host'; Title = 'Launcher robustness on the production helpers with synthetic displays and time: placement lines (position, size, display index and name, bounds, work area, scale at 100, 150 and 225 percent, negative coordinates, missing display, stale saved placement, bounded and free of personal data), restoration that keeps maximized and fullscreen when the rectangle is off-screen and a minimized window keeping its state, startup stages and the slow-stage threshold, the show gate (hidden until the renderer exists and a first frame was presented, shown once, never in screenshot mode, no pacing delay), Escape ownership (one press, one owner, never closes the launcher, error dialog and package chooser on a headless Dear ImGui, Bug Report text kept, Escape not bindable), the Bug Report session (duplicate submit blocked, text sent before dump upload, partial success, dump retry, ticket kept, receipt never shown, async result applied after leaving the page), and mutated copies that must fail'; Block = { Invoke-Helper 'test_launcher_robustness.ps1' 'host' } },
+     @{ Name = 'updater'; Scope = 'host'; Title = 'Updater hardening on the production transport and retry layer against a loopback HTTP server, never GitHub: connect, receive and total timeouts (the total spans redirects and retries), byte limits for metadata, checksum and package, Content-Length (exact, short, larger, smaller, invalid, overflowing), interrupted transfers and the .part file (destination kept on every failure, stale .part truncated, atomic promotion), redirects (limit, loop, relative and dot-segment targets, HTTPS downgrade, scheme and origin comparison, credential headers stripped across origins only), transient statuses 408, 429, 500, 502, 503 and 504 against permanent 4xx, bounded retries with Retry-After and cancellation, the structured result, log privacy, self-update decisions (newer, same, older, malformed, draft, prerelease, wrong platform, architecture or similar asset, official asset names, one version source), a failed download leaving the installed package untouched, a 20 s stalled release check that neither delays creating the updater nor closing it, the stale temporary folder sweep running after the check and honouring cancellation, and mutated copies that must fail'; Block = { Invoke-Helper 'test_updater.ps1' 'host' } },
++    @{ Name = 'mods'; Scope = 'host'; Title = 'Mod loader: mod.json files good and bad, saved choices, and real libraries started, refused and reported'; Block = { Invoke-Helper 'test_mods.ps1' 'host' } },
+     @{ Name = 'launcher'; Scope = 'host'; Title = 'Launcher headless tests: pages, linked Globe icon and incremental regeneration, Online settings, port hotkeys, process arguments, supported builds, TRG patches, window fit and data folders'; Block = { Invoke-Helper 'test_launcher.ps1' 'host' } },
+     @{ Name = 'android-storage'; Scope = 'host'; Title = 'Android Game Storage on simulated volumes (tests\android_storage_tests.cpp): location record, layout without a record, install targets and their recovery, space plan and FAT32, moves with cancellation, corruption, I/O errors, interruptions and removed or swapped cards, old copies, removal safety and no broad storage permission'; Block = { Invoke-Helper 'test_android_storage.ps1' 'host' } },
+     @{ Name = 'mobile-launcher'; Scope = 'host'; Title = 'Android launcher layout drawn headless on Dear ImGui (tests\mobile_launcher_tests.cpp): bottom bar and sheets reaching every page once, portrait, landscape and rotation keeping the page, system font scale, touch heights, no sideways scrolling, Back/Escape/gamepad B and outside taps closing sheets and dialogs, the GPU Driver section commands (refresh, select, retry, rate, remove, diagnose) and its dialogs, Automatic and System first then drivers by name, GPU Memory Mode by touch and controller in portrait and landscape, catalog timeouts and retry, the header sponsor button, the On-screen Controller and Show Settings Button switches writing the game screen file (and keeping what the game screen saved meanwhile), the Game Storage page (destinations, move progress, unavailable card, old copies), controller navigation at 100, 150 and 225 percent, the selected page style of the bottom bar and its sheet, the ActionButton style scope, and the manifest/activity/host sources'; Block = { Invoke-Helper 'test_mobile_launcher.ps1' 'host' } },
+diff --git a/tools/test_gc_suspend.ps1 b/tools/test_gc_suspend.ps1
+index 56558df..b1ac665 100644
+--- a/tools/test_gc_suspend.ps1
++++ b/tools/test_gc_suspend.ps1
+@@ -46,6 +46,7 @@ __attribute__((section(".gtext$c"), used)) static void guest_code_end(void) {}
+ int runtime_is_guest_code(uintptr_t address) {
+     return address >= (uintptr_t)guest_code_begin && address < (uintptr_t)guest_code_end;
+ }
++int runtime_redzone_in_use(uintptr_t rip) { (void)rip; return 0; }
+ 
+ typedef void *(ABI *Entry)(void *);
+ typedef void *(ABI *SelfFn)(void);
+diff --git a/tools/test_mods.ps1 b/tools/test_mods.ps1
+new file mode 100644
+index 0000000..b388ffd
+--- /dev/null
++++ b/tools/test_mods.ps1
+@@ -0,0 +1,39 @@
++# Checks of the mod loader without the game: mod.json files, the saved choices, and real libraries built from
++# tests\example_mod.c being started, refused and reported. No window, game or network.
++[CmdletBinding()]
++param()
++
++$ErrorActionPreference = 'Stop'
++$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
++. (Join-Path $PSScriptRoot '_common.ps1')
++
++$temp = New-SosTestDirectory 'mods'
++try {
++    $tc = Resolve-Toolchain 'auto'
++    $env:PATH = "$($tc.Bin);$env:PATH"
++    $clang = Join-Path $tc.Bin 'clang.exe'
++    $clangxx = Join-Path $tc.Bin 'clang++.exe'
++    $target = '--target=x86_64-w64-mingw32'
++    $include = @('-I', (Join-Path $root 'launcher'), '-I', (Join-Path $root 'src'))
++    $libraries = @{ on = @(); off = @('-DEXAMPLE_RESULT=0'); negative = @('-DEXAMPLE_RESULT=-1'); no_start = @('-DEXAMPLE_NO_START') }
++    $paths = foreach ($name in 'on', 'off', 'negative', 'no_start') {
++        $library = Join-Path $temp "$name.dll"
++        & $clang $target '-std=c11' '-Wall' '-Wextra' '-Werror' '-shared' '-static' @include @($libraries[$name]) (Join-Path $root 'tests\example_mod.c') '-o' $library
++        if ($LASTEXITCODE -ne 0) { throw "could not build the example mod ($name)" }
++        $library
++    }
++    $exe = Join-Path $temp 'mods_tests.exe'
++    & $clangxx $target '-std=c++20' '-Wall' '-Wextra' '-Werror' '-O1' @include (Get-StringDefine 'SOS_PORT_VERSION' '0.0.0') `
++        (Join-Path $root 'tests\mods_tests.cpp') (Join-Path $root 'src\runtime_mods.cpp') (Join-Path $root 'launcher\mods.cpp') `
++        (Join-Path $root 'src\net\json.cpp') '-o' $exe
++    if ($LASTEXITCODE -ne 0) { throw 'could not build the mods test' }
++    & $exe (Join-Path $temp 'files') @paths
++    if ($LASTEXITCODE -ne 0) { throw 'the mods test failed' }
++    foreach ($case in 'none', 'gameplay', 'harmless', 'two', 'shared', 'mixed', 'no_folder', 'asked', 'off', 'no_start', 'no_library', 'build', 'negative') {
++        & $exe (Join-Path $temp 'files') @paths $case
++        if ($LASTEXITCODE -ne 0) { throw "the mods test failed: $case" }
++    }
++    Write-Host 'Mods: all checks passed'
++} finally {
++    Remove-SosTestDirectory $temp -AllowSubdirectories
++}

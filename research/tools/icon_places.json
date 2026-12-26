@@ -1,0 +1,110 @@
+{
+"spirit": [
+"resources.assets",
+40965
+],
+"tile": [
+"resources.assets",
+41001
+],
+"map": [
+"resources.assets",
+41022
+],
+"pine": [
+"resources.assets",
+41051
+],
+"orb": [
+"resources.assets",
+41068
+],
+"key": [
+"resources.assets",
+41083
+],
+"gear": [
+"sharedassets3.assets",
+1726
+],
+"bust": [
+"sharedassets4.assets",
+2826
+],
+"question": [
+"sharedassets4.assets",
+3475
+],
+"blade": [
+"sharedassets4.assets",
+3482
+],
+"eye": [
+"sharedassets4.assets",
+3492
+],
+"swords": [
+"sharedassets4.assets",
+3503
+],
+"sandal": [
+"sharedassets4.assets",
+3530
+],
+"sling": [
+"sharedassets4.assets",
+3533
+],
+"flame": [
+"sharedassets4.assets",
+3551
+],
+"gumball": [
+"sharedassets4.assets",
+3557
+],
+"glaive": [
+"sharedassets4.assets",
+3599
+],
+"jug": [
+"sharedassets4.assets",
+3609
+],
+"skull": [
+"sharedassets4.assets",
+3633
+],
+"chest": [
+"sharedassets4.assets",
+3659
+],
+"temple": [
+"sharedassets4.assets",
+3691
+],
+"search": [
+"sharedassets4.assets",
+3703
+],
+"olive": [
+"sharedassets4.assets",
+3711
+],
+"fall": [
+"sharedassets4.assets",
+3750
+],
+"fire": [
+"sharedassets4.assets",
+3791
+],
+"door": [
+"sharedassets4.assets",
+4909
+],
+"star": [
+"sharedassets8.assets",
+2188
+]
+}

@@ -1,6 +1,6 @@
 # God of War: Sons of Sparta Randomizer
 
-**Test version, solo only.** Shuffles chests, tools, shops, quests and other checks. A new game starts after the story, in Sparta, with the whole map open.
+Shuffles chests, tools, shops, quests and other checks. A new game starts after the story, in Sparta, with the whole map open.
 
 A tracker opens in your browser, follows the game by itself and shows on the map what you can reach right now. It never says what a place holds.
 
@@ -29,10 +29,23 @@ Press **Report a problem** at the bottom of the tracker, right after it happens.
 
 **Please do not report problems of this version to the author of the port.** They are ours.
 
+## Source
+
+- `mod`: the mod itself (C++), and the script that makes the zip
+- `randomizer`: the seeds, the logic and the tracker (Python)
+- `research`: what cuts the tracker's icons from your game, and the data of its map
+- `port-changes`: our changes to the port, as a patch on the commit in `base-commit.txt`
+
+The tracker's map pictures and the libraries are only in the zip.
+
+## AI disclosure
+
+AI tools were used for code analysis, writing code, debugging and documentation. Changes were directed, tested and reviewed by the maintainer.
+
 ## Thanks and licence
 
 It runs on [saulob's unofficial PC port](https://github.com/saulob/god-of-war-sons-of-sparta-pc), with changes of ours.
 
-The program is under GPL-2.0-or-later, like the port. The source of each version is inside its zip, in `mods\randomizer`: our changes to the port and the mod in `source`, the scripts beside it.
+The program is under GPL-2.0-or-later, like the port.
 
 This is a fan project. It has nothing to do with Sony Interactive Entertainment or Santa Monica Studio. God of War and its art belong to their owners.

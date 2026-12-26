@@ -1,0 +1,21 @@
+{
+  "api": 1,
+  "id": "randomizer",
+  "name": "Randomizer & Archipelago",
+  "version": "0.1.1",
+  "author": "Carnich",
+  "description": "Shuffles what chests, tools, upgrades, shops and quests give. A new game starts after the story, with the whole map open.",
+  "library": "randomizer.dll",
+  "builds": ["CUSA57767-1.00", "CUSA57767-1.01"],
+  "stub_bytes": 53248,
+  "gameplay": true,
+  "options": [
+    {"key": "seed", "type": "text", "label": "Seed", "default": "",
+     "help": "Empty: go on with the seed you have, or a random one the first time. Type another name or number for a new run: the saves of the old one are put aside, and come back when you type its name again."},
+    {"key": "orbs", "type": "choice", "label": "Blood Orbs are worth", "default": "1",
+     "help": "Can be changed at any time.",
+     "choices": [{"value": "1", "label": "x1"}, {"value": "1.5", "label": "x1.5"}, {"value": "2", "label": "x2"}, {"value": "3", "label": "x3"}, {"value": "5", "label": "x5"}]},
+    {"key": "tracker", "type": "toggle", "label": "Open the tracker", "default": "1",
+     "help": "A page in the browser that follows the game."}
+  ]
+}
