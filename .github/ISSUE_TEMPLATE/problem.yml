@@ -1,0 +1,33 @@
+name: Something is wrong
+description: You are stuck, something is missing or wrong, or the game crashed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Spoilers are fine here. The easiest way is **Report a problem** in the tracker, and the file it makes.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and where?
+      description: The area, what you did just before, and what you expected. Pictures and videos help.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The report file
+      description: Drag the zip from "Report a problem" in here. If the tracker does not open, use the newest file of the folder `logs`. Everybody can see and download what you attach.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the randomizer
+      placeholder: test2
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again after loading the save?
+      options: ["Yes", "No", "Not tried"]

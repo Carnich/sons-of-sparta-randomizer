@@ -1,0 +1,9 @@
+name: Idea or question
+description: Something you would like, or do not understand
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea or question
+    validations:
+      required: true
