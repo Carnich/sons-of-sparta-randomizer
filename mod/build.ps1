@@ -2,8 +2,9 @@
 #   .\mod\build.ps1                 into the test build of the port
 #   .\mod\build.ps1 -To D:\Game     into another copy of the game
 # The library holds everything it needs, so it also works in the released port, which has no MSYS2.
-param([string]$Port = (Join-Path (Split-Path $PSScriptRoot) 'port'), [string]$Msys = $(if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { 'C:\msys64' }), [string]$To)
+param([string]$Port, [string]$Msys = $(if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { 'C:\msys64' }), [string]$To)
 $ErrorActionPreference = 'Stop'
+if (-not $Port) { $Port = Join-Path (Split-Path $PSScriptRoot) 'port' }
 if (-not $To) { $To = Join-Path $Port 'build\cmake\clang64\bin' }
 $bin = Join-Path $Msys 'clang64\bin'
 $env:PATH = "$bin;$env:PATH"

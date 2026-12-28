@@ -2,8 +2,9 @@
 #   .\mod\package.ps1 0.1.1              everything (a Release build of the port: slow the first time)
 #   .\mod\package.ps1 0.1.2 -KeepPort    only the randomizer changed: takes the port as it was packaged last time
 # The zip ends up in port\dist\testers. Try it somewhere else, never inside that folder.
-param([Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Name, [switch]$KeepPort, [string]$Port = (Join-Path (Split-Path $PSScriptRoot) 'port'), [string]$Msys = $(if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { 'C:\msys64' }))
+param([Parameter(Mandatory)][ValidatePattern('^[\w.-]+$')][string]$Name, [switch]$KeepPort, [string]$Port, [string]$Msys = $(if ($env:MSYS2_ROOT) { $env:MSYS2_ROOT } else { 'C:\msys64' }))
 $ErrorActionPreference = 'Stop'
+if (-not $Port) { $Port = Join-Path (Split-Path $PSScriptRoot) 'port' }
 if ($target = (Get-Item $Port).Target) { $Port = @($target)[0] }  # port may be a link; its build does not work in a path with spaces
 $work = Split-Path $PSScriptRoot
 $python = 'python-3.13.17-embed-amd64'  # the same version as research\.venv, whose libraries go in

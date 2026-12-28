@@ -2,7 +2,7 @@
   "api": 1,
   "id": "randomizer",
   "name": "Randomizer & Archipelago",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "Carnich",
   "description": "Shuffles what chests, tools, upgrades, shops and quests give. A new game starts after the story, with the whole map open.",
   "library": "randomizer.dll",

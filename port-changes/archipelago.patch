@@ -1,10 +1,10 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 21034f8..db62689 100644
+index 85d9805..5afebd0 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,6 +1,11 @@
  cmake_minimum_required(VERSION 3.24)
- project(sons_of_sparta_pc VERSION 0.3.0 LANGUAGES C CXX)
+ project(sons_of_sparta_pc VERSION 0.3.1 LANGUAGES C CXX)
  
 +# Test versions with the randomizer (mod/package.ps1 of the randomizer): no updates from, and no reports to, the port's own pages.
 +if ("$ENV{SOS_TEST_BUILD}" STREQUAL "1")
@@ -201,7 +201,7 @@ index d59d6eb..9855e0f 100644
      updater/github_release.cpp updater/sha256.cpp updater/third_party/miniz/miniz.c
      updater/update_controller.cpp updater/update_http.cpp updater/update_job.cpp updater/update_paths.cpp
 diff --git a/launcher/bug_report.cpp b/launcher/bug_report.cpp
-index 03e41c9..1bf8a1f 100644
+index c241478..d8cb11f 100644
 --- a/launcher/bug_report.cpp
 +++ b/launcher/bug_report.cpp
 @@ -50,7 +50,7 @@ constexpr std::string_view kDesktopFactPrefixes[] = {
@@ -270,10 +270,10 @@ index 70c9e7e..e2939e9 100644
      std::unique_ptr<BugReportPage> bug_report_page_;
      std::string os_text_;
 diff --git a/launcher/localization/pt_br_ui_text.inc b/launcher/localization/pt_br_ui_text.inc
-index 45f6511..7b77a5f 100644
+index 5cb54c3..cda0719 100644
 --- a/launcher/localization/pt_br_ui_text.inc
 +++ b/launcher/localization/pt_br_ui_text.inc
-@@ -1262,4 +1262,28 @@ UDP endpoint available through your router on UDP port %s. Direct peer connectiv
+@@ -1268,4 +1268,28 @@ UDP endpoint available through your router on UDP port %s. Direct peer connectiv
  Your router may stop some players from connecting to you.	Seu roteador pode impedir que alguns jogadores se conectem a você.
  Automatic setup is not available on your router.	A configuração automática não está disponível no seu roteador.
  Available. A Pit session that cannot connect directly connects through the online service.	Disponível. Uma sessão do Poço que não consegue se conectar diretamente se conecta pelo serviço online.
@@ -921,7 +921,7 @@ index 39a8155..4e4464c 100644
        "sce_sys", "sce_module", "prepared", "extracted", "image", "dlc", "cusa57767"};
    static constexpr const char* kProtectedFiles[] = {
 diff --git a/src/loader.c b/src/loader.c
-index 7c46835..13ff766 100644
+index 4aa0ebb..397fd86 100644
 --- a/src/loader.c
 +++ b/src/loader.c
 @@ -27,6 +27,7 @@
@@ -932,7 +932,7 @@ index 7c46835..13ff766 100644
  #include "pit_telemetry.h"
  #include "runtime_integrity.h"
  #include "sos_reveal_full_map.h"
-@@ -1027,15 +1028,26 @@ int main(int argc, char **argv) {
+@@ -1029,15 +1030,26 @@ int main(int argc, char **argv) {
          }
      }
  
@@ -961,7 +961,7 @@ index 7c46835..13ff766 100644
          trophy_runtime_set_unlock_gate(runtime_online_viewing);
          runtime_savedata_set_write_gate(runtime_online_saves_held);
          runtime_pad_set_settings(settings_file);
-@@ -1143,7 +1155,8 @@ int main(int argc, char **argv) {
+@@ -1145,7 +1157,8 @@ int main(int argc, char **argv) {
          SOS_CHEAT_STUB_BYTES + point_stub_bytes + SOS_PIT_ONLINE_STUB_BYTES;
      const size_t dialogue_stub_bytes = skip_dialogue_wanted ? SOS_SKIP_DIALOGUE_STUB_BYTES : 0;
      const size_t stats_stub_offset = dialogue_stub_offset + dialogue_stub_bytes;
@@ -971,7 +971,7 @@ index 7c46835..13ff766 100644
      char compat_key[64] = "";
      {
          SosGameBuild compat_build;
-@@ -1520,6 +1533,11 @@ int main(int argc, char **argv) {
+@@ -1523,6 +1536,11 @@ int main(int argc, char **argv) {
          if (stats_hooks < 0) fail(stats_message);
          printf("Pit Statistics: %s (%d hooks)\n", stats_message, stats_hooks);
      }
@@ -983,7 +983,7 @@ index 7c46835..13ff766 100644
      const char *map_status = sos_reveal_full_map_apply(image, size, prompt_key, reveal_full_map_wanted);
      printf("Reveal Full Map: %s\n", map_status);
      if (reveal_full_map_wanted && strcmp(map_status, "enabled") == 0) {
-@@ -1593,8 +1611,8 @@ int main(int argc, char **argv) {
+@@ -1596,8 +1614,8 @@ int main(int argc, char **argv) {
          sos_startup_milestone("linked modules initialized");
      }
      runtime_cheats_start(settings_file);
@@ -995,10 +995,10 @@ index 7c46835..13ff766 100644
      start_stall_watchdog();
      runtime_stall_watch_start();
 diff --git a/src/runtime.h b/src/runtime.h
-index 01a9a52..a248750 100644
+index 1034ad5..56014ec 100644
 --- a/src/runtime.h
 +++ b/src/runtime.h
-@@ -150,6 +150,8 @@ void runtime_redzone_after_fault(void *context);
+@@ -179,6 +179,8 @@ void runtime_redzone_after_fault(void *context);
  int runtime_redzone_site(uintptr_t rip, uint64_t *site);
  /* The start of the guest function holding image offset `offset`, from the red-zone analysis. */
  int runtime_redzone_function(uint64_t offset, uint64_t *begin);
@@ -1475,10 +1475,10 @@ index 92ea9b4..0b0bac5 100644
  uint64_t runtime_redzone_install(unsigned char *image, uint64_t size, const uint64_t *segs, uint64_t nseg) {
      const char *env = getenv("SOS_RED_ZONE");
 diff --git a/src/runtime_signal.c b/src/runtime_signal.c
-index 66f97f4..c5cdd13 100644
+index de10166..f651033 100644
 --- a/src/runtime_signal.c
 +++ b/src/runtime_signal.c
-@@ -256,11 +256,38 @@ static void NTAPI apc_entry(PVOID a, PVOID b, PVOID c, PCONTEXT context) {
+@@ -277,11 +277,38 @@ static void NTAPI apc_entry(PVOID a, PVOID b, PVOID c, PCONTEXT context) {
      __atomic_add_fetch(&apcs_entered, 1, __ATOMIC_RELAXED);
      dispatch_pending(context, 1);
  }
@@ -1518,7 +1518,7 @@ index 66f97f4..c5cdd13 100644
      __atomic_add_fetch(status ? &apc_failures : &apcs_queued, 1, __ATOMIC_RELAXED);
      return status;
  }
-@@ -322,13 +349,26 @@ static int pump_visit(RuntimeThreadSignals *t, void *native) {
+@@ -344,13 +371,26 @@ static int pump_visit(RuntimeThreadSignals *t, void *native) {
  /* Interrupts threads with undelivered signals until each reaches a delivery point. */
  static void *pump_main(void *unused) {
      (void)unused;
@@ -1545,7 +1545,7 @@ index 66f97f4..c5cdd13 100644
      }
      return NULL;
  }
-@@ -537,5 +577,9 @@ void runtime_signal_diag_dump(void) {
+@@ -569,5 +609,9 @@ void runtime_signal_diag_dump(void) {
             __atomic_load_n(&apc_failures, __ATOMIC_RELAXED), __atomic_load_n(&apcs_entered, __ATOMIC_RELAXED),
             __atomic_load_n(&apcs_in_host, __ATOMIC_RELAXED), __atomic_load_n(&dispatched, __ATOMIC_RELAXED),
             __atomic_load_n(&returned, __ATOMIC_RELAXED));
@@ -1649,7 +1649,7 @@ index 0000000..1e7904a
 +SOS_MOD_EXPORT int something_else(void) { return 0; }
 +#endif
 diff --git a/tests/feature_coverage.json b/tests/feature_coverage.json
-index 5367ed4..dd3c726 100644
+index 738e7a9..57ac2bc 100644
 --- a/tests/feature_coverage.json
 +++ b/tests/feature_coverage.json
 @@ -12,6 +12,7 @@
@@ -1661,7 +1661,7 @@ index 5367ed4..dd3c726 100644
    {"id": "native-hooks", "name": "Detour engine and execution of every native hook", "area": "runtime", "platforms": ["windows", "linux", "android"], "sources": ["src/sos_cheat_patch.c"], "tests": {"windows": ["native-hooks"], "linux": ["native-hooks"], "android": [], "fex": ["hooks", "hook-execution"]}, "evidence": [["tests/hook_engine_tests.c", "a thread ran the old code after a toggle"]]},
    {"id": "skip-dialogue", "name": "Skip Dialogue and Cutscene Fast Forward", "area": "gameplay", "platforms": ["windows", "linux", "android"], "sources": ["src/sos_skip_dialogue.c"], "hooks": ["Skip Dialogue"], "installers": ["sos_skip_dialogue_install"], "settings": ["skip_dialogue", "hotkey_skip_dialogue", "gamepad_skip_dialogue"], "tests": {"windows": ["skip-dialogue", "native-hooks"], "linux": ["skip-dialogue", "skip-dialogue-pads", "native-hooks"], "android": ["skip-dialogue"], "fex": ["skip-dialogue", "hook-execution"]}, "evidence": [["tests/skip_dialogue_tests.c", "clicks == 1"]], "limits": "Decided when the game starts: a change in the launcher applies to the next start.", "manual": "One spoken line and one skippable cinematic in the game, by physical pad and by the on-screen controller."},
 diff --git a/tests/launcher_tests.cpp b/tests/launcher_tests.cpp
-index 77a6817..f9476f5 100644
+index 87ed614..447f5fd 100644
 --- a/tests/launcher_tests.cpp
 +++ b/tests/launcher_tests.cpp
 @@ -87,15 +87,16 @@ std::string Relative(const fs::path& path) { return path.lexically_relative(kRoo
@@ -1987,10 +1987,10 @@ index 23820c3..bf9090f 100644
    CHECK(IsProtectedRelativePath("keys.json"));
    CHECK(IsProtectedRelativePath("CUSA57767/eboot.bin"));
 diff --git a/tools/test.ps1 b/tools/test.ps1
-index 4e6b6bc..9bb03a9 100644
+index b925d77..d809d1e 100644
 --- a/tools/test.ps1
 +++ b/tools/test.ps1
-@@ -584,6 +584,7 @@ $steps = @(
+@@ -599,6 +599,7 @@ $steps = @(
      @{ Name = 'launcher-renderer'; Scope = 'host'; Title = 'Launcher renderer and performance on the production headers in simulated time: Windows prefers Direct3D 11 with d3d11.dll and dxgi.dll pinned first and software always behind it (SOS_LAUNCHER_RENDERER=software forces software; an unpinnable or failing renderer is skipped, nothing is retried, the selection is logged once), the Dragon teardown gate (one named renderer creation, no module unload, teardown order, game window without SDL renderer), 60 Hz absolute-deadline pacing independent of the renderer (no drift over 10 minutes or 7 days, late frames and 2 s stalls never burst, a blocking present is not halved), minimized launcher draws nothing and wakes ten times a second with an immediate restore, telemetry (render Hz, build, submit, present, UI thread CPU, minimized share, sustained-fast and present stall detection, rate limits, bounded lines), the host wiring, host.cpp and launcher.cpp compiled with -Werror, and mutated copies that must fail'; Block = { Invoke-Helper 'test_launcher_renderer.ps1' 'host' } },
      @{ Name = 'launcher-robustness'; Scope = 'host'; Title = 'Launcher robustness on the production helpers with synthetic displays and time: placement lines (position, size, display index and name, bounds, work area, scale at 100, 150 and 225 percent, negative coordinates, missing display, stale saved placement, bounded and free of personal data), restoration that keeps maximized and fullscreen when the rectangle is off-screen and a minimized window keeping its state, startup stages and the slow-stage threshold, the show gate (hidden until the renderer exists and a first frame was presented, shown once, never in screenshot mode, no pacing delay), Escape ownership (one press, one owner, never closes the launcher, error dialog and package chooser on a headless Dear ImGui, Bug Report text kept, Escape not bindable), the Bug Report session (duplicate submit blocked, text sent before dump upload, partial success, dump retry, ticket kept, receipt never shown, async result applied after leaving the page), and mutated copies that must fail'; Block = { Invoke-Helper 'test_launcher_robustness.ps1' 'host' } },
      @{ Name = 'updater'; Scope = 'host'; Title = 'Updater hardening on the production transport and retry layer against a loopback HTTP server, never GitHub: connect, receive and total timeouts (the total spans redirects and retries), byte limits for metadata, checksum and package, Content-Length (exact, short, larger, smaller, invalid, overflowing), interrupted transfers and the .part file (destination kept on every failure, stale .part truncated, atomic promotion), redirects (limit, loop, relative and dot-segment targets, HTTPS downgrade, scheme and origin comparison, credential headers stripped across origins only), transient statuses 408, 429, 500, 502, 503 and 504 against permanent 4xx, bounded retries with Retry-After and cancellation, the structured result, log privacy, self-update decisions (newer, same, older, malformed, draft, prerelease, wrong platform, architecture or similar asset, official asset names, one version source), a failed download leaving the installed package untouched, a 20 s stalled release check that neither delays creating the updater nor closing it, the stale temporary folder sweep running after the check and honouring cancellation, and mutated copies that must fail'; Block = { Invoke-Helper 'test_updater.ps1' 'host' } },
@@ -1999,10 +1999,10 @@ index 4e6b6bc..9bb03a9 100644
      @{ Name = 'android-storage'; Scope = 'host'; Title = 'Android Game Storage on simulated volumes (tests\android_storage_tests.cpp): location record, layout without a record, install targets and their recovery, space plan and FAT32, moves with cancellation, corruption, I/O errors, interruptions and removed or swapped cards, old copies, removal safety and no broad storage permission'; Block = { Invoke-Helper 'test_android_storage.ps1' 'host' } },
      @{ Name = 'mobile-launcher'; Scope = 'host'; Title = 'Android launcher layout drawn headless on Dear ImGui (tests\mobile_launcher_tests.cpp): bottom bar and sheets reaching every page once, portrait, landscape and rotation keeping the page, system font scale, touch heights, no sideways scrolling, Back/Escape/gamepad B and outside taps closing sheets and dialogs, the GPU Driver section commands (refresh, select, retry, rate, remove, diagnose) and its dialogs, Automatic and System first then drivers by name, GPU Memory Mode by touch and controller in portrait and landscape, catalog timeouts and retry, the header sponsor button, the On-screen Controller and Show Settings Button switches writing the game screen file (and keeping what the game screen saved meanwhile), the Game Storage page (destinations, move progress, unavailable card, old copies), controller navigation at 100, 150 and 225 percent, the selected page style of the bottom bar and its sheet, the ActionButton style scope, and the manifest/activity/host sources'; Block = { Invoke-Helper 'test_mobile_launcher.ps1' 'host' } },
 diff --git a/tools/test_gc_suspend.ps1 b/tools/test_gc_suspend.ps1
-index 56558df..b1ac665 100644
+index 5a0ec3d..91b41aa 100644
 --- a/tools/test_gc_suspend.ps1
 +++ b/tools/test_gc_suspend.ps1
-@@ -46,6 +46,7 @@ __attribute__((section(".gtext$c"), used)) static void guest_code_end(void) {}
+@@ -49,6 +49,7 @@ __attribute__((section(".gtext$c"), used)) static void guest_code_end(void) {}
  int runtime_is_guest_code(uintptr_t address) {
      return address >= (uintptr_t)guest_code_begin && address < (uintptr_t)guest_code_end;
  }
